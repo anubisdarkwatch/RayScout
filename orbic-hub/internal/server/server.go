@@ -62,14 +62,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/gps", s.handleGPS)
 	mux.HandleFunc("/api/v1/ingest", s.handleIngest)
 	mux.HandleFunc("/api/v1/map", s.handleMapData)
+	mux.HandleFunc("/api/v1/trackers", s.handleTrackers)
+	mux.HandleFunc("/api/v1/probes", s.handleProbes)
+	mux.HandleFunc("/api/v1/trusted-networks", s.handleTrustedNetworks)
 	mux.HandleFunc("/api/v1/sessions", s.handleSessions)
 	mux.HandleFunc("/api/v1/sessions/new", s.handleNewSession)
 	mux.HandleFunc("/api/v1/sessions/export", s.handleExportSession)
 	mux.HandleFunc("/api/v1/export/wigle.csv", s.handleExportWiGLE)
 	mux.HandleFunc("/api/v1/export/session.geojson", s.handleExportGeoJSON)
+	mux.HandleFunc("/api/v1/export/session.kml", s.handleExportKML)
 	mux.HandleFunc("/api/v1/upload/wigle", s.handleUploadWiGLE)
 	mux.HandleFunc("/api/v1/upload/wdgwars", s.handleUploadWDGWars)
 	mux.HandleFunc("/api/v1/upload/wardrift", s.handleUploadWardrift)
+	mux.HandleFunc("/api/v1/upload/all", s.handleUploadAll)
 	mux.HandleFunc("/api/v1/rules", s.handleRules)
 	mux.HandleFunc("/api/v1/config", s.handleConfig)
 	return withCORS(mux)
@@ -112,14 +117,16 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "0.2.0",
+		"version":      "0.4.0",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
 		"session_id":   s.sessions.CurrentID(),
 		"stats":        s.engine.Stats(),
+		"drive":        s.engine.DriveTelemetry(),
 		"gps":          s.gps.Current(),
 		"companion":    s.engine.CompanionStatus(),
+		"companions":   s.engine.Companions(),
 		"rayhunter":    s.rayhunter.Status(),
 		"current_cell": currentCell,
 		"integrations": map[string]bool{
@@ -334,6 +341,140 @@ func (s *Server) handleExportGeoJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/geo+json; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	_, _ = w.Write(data)
+}
+
+func (s *Server) handleExportKML(w http.ResponseWriter, r *http.Request) {
+	sessID := s.sessions.CurrentID()
+	if sessID == "" {
+		sessID = "RayScout-" + time.Now().UTC().Format("20060102_150405")
+	}
+	data := export.BuildKML(sessID, s.engine.TrackPoints(), s.engine.Observations("", 0), s.engine.Alerts())
+	filename := fmt.Sprintf("rayscout_%s.kml", time.Now().UTC().Format("20060102_150405"))
+	w.Header().Set("Content-Type", "application/vnd.google-earth.kml+xml; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleTrackers(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.engine.Trackers())
+}
+
+func (s *Server) handleProbes(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.engine.ProbeProfiles())
+}
+
+func (s *Server) handleTrustedNetworks(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.cfg.Snapshot().TrustedNetworks)
+	case http.MethodPost:
+		var req struct {
+			SSID             string `json:"ssid"`
+			BSSID            string `json:"bssid"`
+			RequireEncrypted bool   `json:"require_encrypted"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		ssid := strings.TrimSpace(req.SSID)
+		bssid := strings.ToUpper(strings.TrimSpace(req.BSSID))
+		if ssid == "" {
+			http.Error(w, "ssid required", http.StatusBadRequest)
+			return
+		}
+		s.cfg.Update(func(c *config.Config) {
+			for i := range c.TrustedNetworks {
+				if strings.EqualFold(c.TrustedNetworks[i].SSID, ssid) {
+					if bssid != "" {
+						for _, b := range c.TrustedNetworks[i].AllowedBSSIDs {
+							if strings.EqualFold(b, bssid) {
+								return
+							}
+						}
+						c.TrustedNetworks[i].AllowedBSSIDs = append(c.TrustedNetworks[i].AllowedBSSIDs, bssid)
+					}
+					return
+				}
+			}
+			tn := model.TrustedNetwork{SSID: ssid, RequireEncrypted: req.RequireEncrypted}
+			if bssid != "" {
+				tn.AllowedBSSIDs = []string{bssid}
+			}
+			c.TrustedNetworks = append(c.TrustedNetworks, tn)
+		})
+		if s.cfgPath != "" {
+			_ = s.cfg.Save(s.cfgPath)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "trusted", "trusted_networks": s.cfg.Snapshot().TrustedNetworks})
+	case http.MethodDelete:
+		ssid := strings.TrimSpace(r.URL.Query().Get("ssid"))
+		s.cfg.Update(func(c *config.Config) {
+			out := c.TrustedNetworks[:0]
+			for _, tn := range c.TrustedNetworks {
+				if !strings.EqualFold(tn.SSID, ssid) {
+					out = append(out, tn)
+				}
+			}
+			c.TrustedNetworks = out
+		})
+		if s.cfgPath != "" {
+			_ = s.cfg.Save(s.cfgPath)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "removed"})
+	default:
+		http.Error(w, "GET, POST, or DELETE required", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handleUploadAll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	snap := s.cfg.Snapshot()
+	data, rows, err := export.BuildWiGLECSV(s.engine.Observations("", 0), snap.DeviceName)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if rows == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no GPS-tagged observations available to upload"})
+		return
+	}
+	filename := fmt.Sprintf("rayscout_%s.csv", time.Now().UTC().Format("20060102_150405"))
+	results := make([]map[string]any, 0, 3)
+
+	if snap.WiGLEAuthToken != "" {
+		res, err := export.UploadWiGLE(r.Context(), data, filename, rows, snap.WiGLEAuthToken, snap.WiGLEDonate)
+		item := map[string]any{"target": "WiGLE", "ok": err == nil, "result": res}
+		if err != nil {
+			item["error"] = err.Error()
+		}
+		results = append(results, item)
+	}
+	if snap.WDGWarsToken != "" {
+		res, err := export.UploadWDGWars(r.Context(), data, filename, rows, snap.WDGWarsURL, snap.WDGWarsToken)
+		item := map[string]any{"target": "WDGWars", "ok": err == nil, "result": res}
+		if err != nil {
+			item["error"] = err.Error()
+		}
+		results = append(results, item)
+	}
+	if snap.WardriftUsername != "" && snap.WardriftPassword != "" {
+		res, err := export.UploadWardrift(r.Context(), data, filename, rows, snap.WardriftURL, snap.WardriftLoginPath, snap.WardriftUploadPath, snap.WardriftUsername, snap.WardriftPassword)
+		item := map[string]any{"target": "Wardrift", "ok": err == nil, "result": res}
+		if err != nil {
+			item["error"] = err.Error()
+		}
+		results = append(results, item)
+	}
+	if len(results) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "no upload platforms configured yet (set WiGLE, WDGWars, or Wardrift in Settings)"})
+		return
+	}
+	s.archiveExport(filename, data)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rows": rows, "results": results})
 }
 
 func (s *Server) handleUploadWiGLE(w http.ResponseWriter, r *http.Request) {

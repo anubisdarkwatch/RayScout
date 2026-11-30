@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v0.2 // Orbic RC400L RF &amp; Wardriving Hub</title>
+<title>RayScout v0.4 // Orbic RC400L RF &amp; Wardriving Hub</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b0f14' stroke='%2338bdf8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%231d354d' stroke-width='2'/%3E%3Cpath d='M32 32 L32 8 A24 24 0 0 1 53 20 Z' fill='%2338bdf8' fill-opacity='0.35'/%3E%3Cline x1='32' y1='32' x2='53' y2='20' stroke='%2322c55e' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2322c55e'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -41,25 +41,11 @@
     border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;
     box-shadow: 0 0 22px rgba(34, 197, 94, 0.09);
   }
-  .rh-hero.warn {
-    background: linear-gradient(135deg, #241908 0%, #151821 65%);
-    border-color: #78480c; border-left-color: var(--warn);
-    box-shadow: 0 0 22px rgba(245, 158, 11, 0.14);
-  }
-  .rh-hero.high {
-    background: linear-gradient(135deg, #2b0c10 0%, #16141d 65%);
-    border-color: #991b1b; border-left-color: var(--high);
-    box-shadow: 0 0 28px rgba(239, 68, 68, 0.28);
-    animation: rhPulse 1.6s infinite;
-  }
-  .rh-hero.offline {
-    background: var(--panel); border-color: var(--border); border-left-color: var(--muted); box-shadow: none;
-  }
-  @keyframes rhPulse {
-    0%, 100% { box-shadow: 0 0 18px rgba(239, 68, 68, 0.22); }
-    50% { box-shadow: 0 0 34px rgba(239, 68, 68, 0.5); }
-  }
-  .rh-title { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.04em; display: flex; align-items: center; gap: 9px; }
+  .rh-hero.warn { background: linear-gradient(135deg, #241908 0%, #151821 65%); border-color: #78480c; border-left-color: var(--warn); }
+  .rh-hero.high { background: linear-gradient(135deg, #2b0c10 0%, #16141d 65%); border-color: #991b1b; border-left-color: var(--high); animation: rhPulse 1.6s infinite; }
+  .rh-hero.offline { background: var(--panel); border-color: var(--border); border-left-color: var(--muted); box-shadow: none; }
+  @keyframes rhPulse { 0%, 100% { box-shadow: 0 0 18px rgba(239, 68, 68, 0.22); } 50% { box-shadow: 0 0 34px rgba(239, 68, 68, 0.5); } }
+  .rh-title { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.04em; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .rh-sub { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
   .rh-badge { padding: 3px 9px; border-radius: 5px; font-size: 0.74rem; font-weight: 800; text-transform: uppercase; background: #14532d; color: #86efac; }
   .rh-hero.warn .rh-badge { background: #78350f; color: #fde68a; }
@@ -68,32 +54,31 @@
   .sig-box { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .sig-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 26px; padding: 2px 4px; }
   .sig-bars span { width: 5px; border-radius: 2px; background: #233042; transition: background 0.2s; }
-  .sig-bars span:nth-child(1) { height: 6px; }
-  .sig-bars span:nth-child(2) { height: 11px; }
-  .sig-bars span:nth-child(3) { height: 16px; }
-  .sig-bars span:nth-child(4) { height: 21px; }
-  .sig-bars span:nth-child(5) { height: 26px; }
+  .sig-bars span:nth-child(1) { height: 6px; } .sig-bars span:nth-child(2) { height: 11px; } .sig-bars span:nth-child(3) { height: 16px; }
+  .sig-bars span:nth-child(4) { height: 21px; } .sig-bars span:nth-child(5) { height: 26px; }
   .sig-bars span.on { background: var(--ok); box-shadow: 0 0 6px rgba(34,197,94,0.5); }
   .sig-bars.weak span.on { background: var(--warn); box-shadow: none; }
   .rh-metrics { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.78rem; }
   .rh-metric .m-lbl { color: var(--muted); font-size: 0.68rem; text-transform: uppercase; }
   .rh-metric .m-val { font-size: 0.96rem; font-weight: 700; }
 
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin-bottom: 14px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
-  .card .label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
-  .card .val { font-size: 1.35rem; font-weight: 700; margin-top: 2px; }
+  .card .label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+  .card .val { font-size: 1.25rem; font-weight: 700; margin-top: 2px; }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  button, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 11px; font-family: inherit; font-size: 0.82rem; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+  button, .btn, select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 11px; font-family: inherit; font-size: 0.81rem; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
   button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
   button.active { background: #162436; border-color: var(--accent); color: var(--accent); }
   button.primary { background: #0c4a6e; border-color: var(--accent); color: #fff; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+  button.green { background: #14532d; border-color: var(--ok); color: #dcfce7; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; align-items: center; }
   .section { display: none; }
   .section.active { display: block; }
   table { width: 100%; border-collapse: collapse; font-size: 0.8rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   th, td { padding: 7px 9px; text-align: left; border-bottom: 1px solid #1b2533; }
   th { color: var(--muted); font-weight: 600; background: #0f151d; }
+  tbody tr { cursor: pointer; }
   tr:hover td { background: #16202d; }
   .badge { padding: 2px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: 700; }
   .badge.WIFI { background: #0c4a6e; color: #7dd3fc; }
@@ -101,26 +86,30 @@
   .badge.LTE, .badge.GSM, .badge.NR { background: #14532d; color: #86efac; }
   .badge.WIFI_PROBE { background: #78350f; color: #fcd34d; }
   .badge.LORA { background: #1e1b4b; color: #a5b4fc; }
-  .tag-chip { font-size: 0.7rem; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #93c5fd; margin-left: 4px; }
+  .badge.closer { background: #7f1d1d; color: #fecaca; }
+  .badge.away { background: #14532d; color: #86efac; }
+  .badge.steady { background: #1e293b; color: #94a3b8; }
+  .tag-chip { font-size: 0.7rem; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #93c5fd; margin-left: 4px; display: inline-block; }
   .tag-chip.rid { background: #7c2d12; color: #fdba74; }
   .alert-item { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
   .alert-item.warn { border-left-color: var(--warn); }
   .alert-item.high { border-left-color: var(--high); }
   .alert-item.acked { opacity: 0.55; }
-  textarea, input[type="text"], input[type="password"], input[type="number"] {
+  textarea, input[type="text"], input[type="password"], input[type="number"], input[type="search"] {
     width: 100%; background: #0b0f14; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px; font-family: inherit; font-size: 0.82rem; margin-top: 4px;
+    border-radius: 6px; padding: 7px 9px; font-family: inherit; font-size: 0.82rem; margin-top: 4px;
   }
+  .search-input { width: 220px !important; margin-top: 0 !important; }
   .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
   .sub-head { font-size: 0.8rem; color: var(--accent); margin: 14px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-  .msg { font-size: 0.82rem; color: var(--ok); margin-left: 8px; }
+  .msg { font-size: 0.82rem; color: var(--ok); margin-left: 6px; }
   .msg.err { color: var(--high); }
   #radarCanvas { width: 100%; height: 420px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
   .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.76rem; color: var(--muted); margin-top: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-  /* Brand Header Logo & Tactical Boot Splash Screen */
+  /* Brand Header Logo, Splash & Device Inspector Modal */
   .brand-wrap { display: flex; align-items: center; gap: 11px; }
   .brand-logo { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex-shrink: 0; border: 1px solid rgba(56,189,248,0.45); box-shadow: 0 0 12px rgba(56,189,248,0.3); }
   #splashScreen {
@@ -132,11 +121,7 @@
   }
   #splashScreen.hide { opacity: 0; visibility: hidden; pointer-events: none; }
   .splash-ring-wrap { position: relative; width: 196px; height: 196px; display: flex; align-items: center; justify-content: center; }
-  .splash-ring-wrap::before {
-    content: ""; position: absolute; inset: -6px; border-radius: 26px;
-    border: 2px solid rgba(56,189,248,0.45);
-    animation: splashPulse 1.8s ease-out infinite;
-  }
+  .splash-ring-wrap::before { content: ""; position: absolute; inset: -6px; border-radius: 26px; border: 2px solid rgba(56,189,248,0.45); animation: splashPulse 1.8s ease-out infinite; }
   .splash-img { width: 196px; height: 196px; object-fit: cover; border-radius: 22px; border: 1.5px solid rgba(56,189,248,0.5); box-shadow: 0 0 36px rgba(56,189,248,0.35), 0 0 18px rgba(34,197,94,0.2); }
   @keyframes splashPulse { 0% { opacity: 0.9; transform: scale(0.96); } 100% { opacity: 0; transform: scale(1.12); } }
   .splash-sub { font-size: 0.78rem; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
@@ -144,19 +129,35 @@
   .splash-bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s ease; }
   .splash-log { font-size: 0.74rem; color: #86efac; min-height: 20px; opacity: 0.9; }
   .splash-skip { font-size: 0.68rem; color: #53687e; margin-top: 6px; letter-spacing: 0.08em; }
-  @media (max-width: 640px) { .hide-sm { display: none; } .dash-frame { padding: 10px; } }
+
+  .modal-bg { position: fixed; inset: 0; z-index: 8000; background: rgba(4,7,11,0.78); display: none; align-items: center; justify-content: center; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal-box { width: 100%; max-width: 560px; background: #101721; border: 1.5px solid rgba(56,189,248,0.45); border-radius: 12px; padding: 18px; box-shadow: 0 16px 48px rgba(0,0,0,0.65); }
+  .kv-grid { display: grid; grid-template-columns: 125px 1fr; gap: 6px 10px; font-size: 0.8rem; margin: 12px 0; }
+  .kv-k { color: var(--muted); }
+  @media (max-width: 640px) { .hide-sm { display: none; } .dash-frame { padding: 10px; } .search-input { width: 100% !important; } }
 </style>
 </head>
 <body>
-<!-- Tactical Boot Splash Screen (click/tap anywhere to skip) -->
+<!-- Tactical Boot Splash Screen -->
 <div id="splashScreen" onclick="dismissSplash()" title="Click to enter dashboard">
-  <div class="splash-ring-wrap">
-    <img class="splash-img" src="/logo.jpg" alt="RayScout Logo">
-  </div>
+  <div class="splash-ring-wrap"><img class="splash-img" src="/logo.jpg" alt="RayScout Logo"></div>
   <div class="splash-sub">Orbic RC400L // Quad-Band RF &amp; Wardriving Sentinel</div>
   <div class="splash-bar"><div id="splashProg"></div></div>
   <div class="splash-log" id="splashLog">INITIALIZING RF TELEMETRY...</div>
   <div class="splash-skip">TAP OR CLICK ANYWHERE TO SKIP</div>
+</div>
+
+<!-- Device Row Inspector Modal -->
+<div class="modal-bg" id="inspectorModal" onclick="if(event.target===this) closeInspector()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px">
+      <strong style="color:var(--accent)" id="inspTitle">Device Details</strong>
+      <button onclick="closeInspector()">Close</button>
+    </div>
+    <div class="kv-grid" id="inspBody"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px" id="inspActions"></div>
+  </div>
 </div>
 
 <div class="dash-frame">
@@ -164,13 +165,13 @@
   <div class="brand-wrap">
     <img class="brand-logo" src="/logo.jpg" alt="RayScout">
     <div>
-      <h1>RAYSCOUT v0.3 // ORBIC RC400L</h1>
-      <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Optional XIAO ESP32-S3 / Wio-SX1262</div>
+      <h1>RAYSCOUT v0.4 // ORBIC RC400L</h1>
+      <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Multi-XIAO ESP32-S3 / Wio-SX1262 Mesh</div>
     </div>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:6px">
     <span class="pill"><span class="dot" id="dotGPS"></span><span id="txtGPS">GPS: No Fix</span></span>
-    <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO S3: Standalone</span></span>
+    <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO: Standalone</span></span>
     <span class="pill" id="pillBatt" style="display:none"><span id="txtBatt">Battery: --</span></span>
   </div>
 </header>
@@ -211,22 +212,27 @@
   <div class="card"><div class="label">BLE Devices</div><div class="val" id="stBle">0</div></div>
   <div class="card"><div class="label">Probes / LoRa</div><div class="val" id="stExtra">0 / 0</div></div>
   <div class="card"><div class="label">GPS-Tagged</div><div class="val" id="stGps">0</div></div>
+  <div class="card"><div class="label">Drive Dist / Rate</div><div class="val" id="stDrive" style="font-size:1.05rem">0.0 mi • 0/m</div></div>
   <div class="card"><div class="label">Open Alerts</div><div class="val" id="stAlerts" style="color:var(--warn)">0</div></div>
 </div>
 
 <div class="toolbar">
-  <a class="btn primary" href="/api/v1/export/wigle.csv">Download WiGLE v1.6 CSV</a>
-  <a class="btn" href="/api/v1/export/session.geojson">Download GeoJSON</a>
-  <button onclick="uploadTarget('wigle')">Upload to WiGLE</button>
-  <button onclick="uploadTarget('wdgwars')">Upload to WDGWars</button>
-  <button onclick="uploadTarget('wardrift')">Upload to Wardrift</button>
-  <button onclick="togglePhoneGPS()" id="btnPhoneGPS">Start Phone GPS Bridge</button>
+  <a class="btn primary" href="/api/v1/export/wigle.csv">WiGLE v1.6 CSV</a>
+  <a class="btn" href="/api/v1/export/session.kml">Google Earth 3D KML</a>
+  <a class="btn" href="/api/v1/export/session.geojson">GeoJSON</a>
+  <button class="green" onclick="uploadAll()">Upload All</button>
+  <button onclick="uploadTarget('wigle')">WiGLE</button>
+  <button onclick="uploadTarget('wdgwars')">WDGWars</button>
+  <button onclick="uploadTarget('wardrift')">Wardrift</button>
+  <button onclick="togglePhoneGPS()" id="btnPhoneGPS">Phone GPS Bridge</button>
+  <button onclick="cycleAudioMode()" id="btnAudio">Audio Alerts: OFF</button>
   <span class="msg" id="actionMsg"></span>
 </div>
 
 <div class="tabs">
   <button class="active" onclick="showTab('spectrum', this)">Live Spectrum</button>
   <button onclick="showTab('map', this)">Live Map &amp; Radar</button>
+  <button onclick="showTab('trackers', this)">Trackers &amp; Probes</button>
   <button onclick="showTab('alerts', this)">Alerts</button>
   <button onclick="showTab('sessions', this)">Sessions</button>
   <button onclick="showTab('rules', this)">Signature Rules</button>
@@ -241,6 +247,12 @@
     <button onclick="setFilter('BLE', this)">BLE</button>
     <button onclick="setFilter('WIFI_PROBE', this)">Probes</button>
     <button onclick="setFilter('LORA', this)">LoRa</button>
+    <input type="search" id="searchBox" class="search-input" placeholder="Search SSID, MAC, Vendor..." oninput="renderObsTable()">
+    <select id="sortBox" onchange="renderObsTable()">
+      <option value="recent">Sort: Newest</option>
+      <option value="rssi">Sort: Strongest RSSI</option>
+      <option value="seen">Sort: Most Seen</option>
+    </select>
   </div>
   <table>
     <thead>
@@ -280,6 +292,27 @@
   </div>
 </section>
 
+<section id="tab-trackers" class="section">
+  <div class="card" style="margin-bottom:14px">
+    <div class="label" style="margin-bottom:8px">BLE Tracker Proximity Monitor (AirTag / Tile / SmartTag / Chipolo)</div>
+    <table>
+      <thead>
+        <tr><th>Kind</th><th>MAC / ID</th><th>Proximity Trend</th><th>RSSI (Best)</th><th>Duration</th><th>Cells Seen</th></tr>
+      </thead>
+      <tbody id="trackersBody"></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <div class="label" style="margin-bottom:8px">Wi-Fi Probe Request Profiler (Networks Requested by Nearby Client Devices)</div>
+    <table>
+      <thead>
+        <tr><th>Client MAC</th><th>Vendor</th><th>Probed Network SSIDs</th><th>RSSI</th><th>Count</th></tr>
+      </thead>
+      <tbody id="probesBody"></tbody>
+    </table>
+  </div>
+</section>
+
 <section id="tab-alerts" class="section">
   <div id="alertsList"></div>
 </section>
@@ -314,59 +347,34 @@
 
 <section id="tab-settings" class="section">
   <div class="card">
-    <div class="sub-head" style="margin-top:0">General &amp; Detection</div>
+    <div class="sub-head" style="margin-top:0">Trusted Networks (Evil-Twin AP Watchdog)</div>
+    <div class="form-grid" style="margin-bottom:10px">
+      <div><div class="label">Trusted SSID (e.g. MyHomeWiFi)</div><input type="text" id="tnSsid" placeholder="Exact Wi-Fi network name"></div>
+      <div><div class="label">Authorized BSSID / MAC (optional)</div><input type="text" id="tnBssid" placeholder="AA:BB:CC:DD:EE:FF"></div>
+      <div style="display:flex;align-items:flex-end"><button class="primary" onclick="addTrustedNetwork()">Add Trusted Network</button></div>
+    </div>
+    <div id="trustedList" style="font-size:0.8rem;color:var(--muted);margin-bottom:12px"></div>
+
+    <div class="sub-head">General &amp; Detection</div>
     <div class="form-grid">
-      <div>
-        <div class="label">Device Name (WiGLE Header)</div>
-        <input type="text" id="cfgDeviceName">
-      </div>
-      <div>
-        <div class="label">ntfy.sh Alert Topic URL (optional)</div>
-        <input type="text" id="cfgNtfy" placeholder="https://ntfy.sh/my-rayscout-topic">
-      </div>
-      <div>
-        <div class="label">Co-Moving Min Distinct Cell Towers</div>
-        <input type="number" id="cfgMinCells" min="2" max="20">
-      </div>
+      <div><div class="label">Device Name (WiGLE Header)</div><input type="text" id="cfgDeviceName"></div>
+      <div><div class="label">ntfy.sh Alert Topic URL (optional)</div><input type="text" id="cfgNtfy" placeholder="https://ntfy.sh/my-rayscout-topic"></div>
+      <div><div class="label">Co-Moving Min Distinct Cell Towers</div><input type="number" id="cfgMinCells" min="2" max="20"></div>
     </div>
 
     <div class="sub-head">Wardrift (wardrift.net — Username &amp; Password Login)</div>
     <div class="form-grid">
-      <div>
-        <div class="label">Wardrift Username / Email</div>
-        <input type="text" id="cfgWdUser" placeholder="Your wardrift.net username">
-      </div>
-      <div>
-        <div class="label">Wardrift Password (leave blank to keep saved)</div>
-        <input type="password" id="cfgWdPass" placeholder="Saved securely in /data/rayscout/config.json">
-      </div>
-      <div>
-        <div class="label">Wardrift Base URL</div>
-        <input type="text" id="cfgWdUrl" placeholder="https://wardrift.net">
-      </div>
-      <div>
-        <div class="label">Login Path / Upload Path</div>
-        <div style="display:flex;gap:6px">
-          <input type="text" id="cfgWdLoginPath" placeholder="/api/login">
-          <input type="text" id="cfgWdUploadPath" placeholder="/api/upload">
-        </div>
-      </div>
+      <div><div class="label">Wardrift Username / Email</div><input type="text" id="cfgWdUser" placeholder="Your wardrift.net username"></div>
+      <div><div class="label">Wardrift Password (leave blank to keep)</div><input type="password" id="cfgWdPass" placeholder="Saved in /data/rayscout/config.json"></div>
+      <div><div class="label">Wardrift Base URL</div><input type="text" id="cfgWdUrl" placeholder="https://wardrift.net"></div>
+      <div><div class="label">Login Path / Upload Path</div><div style="display:flex;gap:6px"><input type="text" id="cfgWdLoginPath" placeholder="/api/login"><input type="text" id="cfgWdUploadPath" placeholder="/api/upload"></div></div>
     </div>
 
     <div class="sub-head">WiGLE &amp; Watch Dogs Go Wars (Token Auth)</div>
     <div class="form-grid">
-      <div>
-        <div class="label">WiGLE Encoded API Token (leave blank to keep)</div>
-        <input type="password" id="cfgWigleToken" placeholder="From wigle.net/account -> API Token">
-      </div>
-      <div>
-        <div class="label">WDGWars Upload Endpoint</div>
-        <input type="text" id="cfgWdgUrl" placeholder="https://wdgwars.pl/api/upload-csv">
-      </div>
-      <div>
-        <div class="label">WDGWars Profile Token (leave blank to keep)</div>
-        <input type="password" id="cfgWdgToken" placeholder="From wdgwars.pl profile">
-      </div>
+      <div><div class="label">WiGLE Encoded API Token (leave blank to keep)</div><input type="password" id="cfgWigleToken" placeholder="From wigle.net/account -> API Token"></div>
+      <div><div class="label">WDGWars Upload Endpoint</div><input type="text" id="cfgWdgUrl" placeholder="https://wdgwars.pl/api/upload-csv"></div>
+      <div><div class="label">WDGWars Profile Token (leave blank to keep)</div><input type="password" id="cfgWdgToken" placeholder="From wdgwars.pl profile"></div>
     </div>
 
     <div style="margin-top:14px">
@@ -381,13 +389,50 @@
 let currentFilter = '';
 let activeTab = 'spectrum';
 let gpsWatchId = null;
-let mapMode = 'map'; // 'map' (Dark Street Tiles + offline fallback) | 'radar' (RSSI Scope)
+let mapMode = 'map';
 let mapZoom = 16;
 let lastMapData = null;
 let lastObsList = [];
+let audioMode = 0; // 0=OFF, 1=CHIME, 2=VOICE
+let announcedAlertIds = new Set();
+let alertsBootstrapped = false;
 const tileCache = new Map();
 
 document.getElementById('btnOpenRH').href = `http://${window.location.hostname}:8080`;
+
+function cycleAudioMode() {
+  audioMode = (audioMode + 1) % 3;
+  const labels = ['Audio Alerts: OFF', 'Audio Alerts: CHIMES', 'Audio Alerts: VOICE (TTS)'];
+  const btn = document.getElementById('btnAudio');
+  btn.textContent = labels[audioMode];
+  btn.className = audioMode > 0 ? 'active' : '';
+  if (audioMode === 1) playChime('warn');
+  if (audioMode === 2) speakText('RayScout voice alerts enabled');
+}
+
+function playChime(sev) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = sev === 'high' ? 'sawtooth' : 'sine';
+    osc.frequency.value = sev === 'high' ? 880 : 620;
+    gain.gain.value = 0.08;
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (sev === 'high' ? 0.35 : 0.18));
+  } catch (e) {}
+}
+
+function speakText(text) {
+  try {
+    if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    }
+  } catch (e) {}
+}
 
 function setMapMode(mode) {
   mapMode = mode;
@@ -410,8 +455,9 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'rules') loadRules();
-  if (name === 'settings') loadConfig();
+  if (name === 'settings') { loadConfig(); loadTrusted(); }
   if (name === 'sessions') refreshSessions();
+  if (name === 'trackers') refreshTrackersAndProbes();
   if (name === 'map') refreshMap();
 }
 
@@ -432,11 +478,7 @@ function updateSignalBars(rssi) {
   const box = document.getElementById('cellBars');
   const spans = box.querySelectorAll('span');
   let bars = 0;
-  if (rssi >= -70) bars = 5;
-  else if (rssi >= -80) bars = 4;
-  else if (rssi >= -90) bars = 3;
-  else if (rssi >= -100) bars = 2;
-  else if (rssi < 0) bars = 1;
+  if (rssi >= -70) bars = 5; else if (rssi >= -80) bars = 4; else if (rssi >= -90) bars = 3; else if (rssi >= -100) bars = 2; else if (rssi < 0) bars = 1;
   box.className = bars <= 2 ? 'sig-bars weak' : 'sig-bars';
   spans.forEach((s, idx) => s.className = idx < bars ? 'on' : '');
 }
@@ -459,6 +501,9 @@ async function refreshStatus() {
     document.getElementById('stExtra').textContent = (s.probe || 0) + ' / ' + (s.lora || 0);
     document.getElementById('stGps').textContent = s.gps_tagged || 0;
     document.getElementById('stAlerts').textContent = s.alerts_open || 0;
+    if (d.drive) {
+      document.getElementById('stDrive').textContent = `${(d.drive.distance_mi || 0).toFixed(2)} mi • ${(d.drive.networks_per_min || 0).toFixed(1)}/m`;
+    }
 
     if (d.gps && d.gps.valid) {
       document.getElementById('dotGPS').className = 'dot ok';
@@ -476,40 +521,22 @@ async function refreshStatus() {
 
     if (rh.reachable) {
       const wTotal = rh.warning_count || 0;
-      if ((rh.high_warnings || 0) > 0) {
-        hero.className = 'rh-hero high';
-        dotRH.className = 'dot high';
-        badge.textContent = `HIGH WARNING (${rh.high_warnings})`;
-      } else if (wTotal > 0) {
-        hero.className = 'rh-hero warn';
-        dotRH.className = 'dot warn';
-        badge.textContent = `WARNING (${wTotal})`;
-      } else {
-        hero.className = 'rh-hero';
-        dotRH.className = 'dot ok';
-        badge.textContent = rh.active_recording ? 'ALL CLEAR • LIVE REC' : 'ALL CLEAR';
-      }
+      if ((rh.high_warnings || 0) > 0) { hero.className = 'rh-hero high'; dotRH.className = 'dot high'; badge.textContent = `HIGH WARNING (${rh.high_warnings})`; }
+      else if (wTotal > 0) { hero.className = 'rh-hero warn'; dotRH.className = 'dot warn'; badge.textContent = `WARNING (${wTotal})`; }
+      else { hero.className = 'rh-hero'; dotRH.className = 'dot ok'; badge.textContent = rh.active_recording ? 'ALL CLEAR • LIVE REC' : 'ALL CLEAR'; }
       const ver = rh.version ? `v${rh.version}` : 'online';
       const disk = rh.disk_used_percent ? ` • Disk ${rh.disk_used_percent}` : '';
-      sub.textContent = rh.latest_warning
-        ? `Latest heuristic hit: ${rh.latest_warning}`
-        : `EFF Rayhunter ${ver} monitoring baseband QMDL (${rh.total_captures || 0} captures${disk})`;
-
+      sub.textContent = rh.latest_warning ? `Latest heuristic hit: ${rh.latest_warning}` : `EFF Rayhunter ${ver} monitoring baseband QMDL (${rh.total_captures || 0} captures${disk})`;
       document.getElementById('rhWarns').textContent = `${wTotal} (${rh.high_warnings||0}H/${rh.medium_warnings||0}M)`;
       document.getElementById('rhCap').textContent = formatBytes(rh.capture_bytes || 0);
       document.getElementById('rhPkts').textContent = `${rh.analyzed_packets || 0} pkts`;
-
       if (typeof rh.battery_level === 'number' && rh.battery_level >= 0) {
         document.getElementById('pillBatt').style.display = 'inline-flex';
         document.getElementById('txtBatt').textContent = `Battery: ${rh.battery_level}%${rh.battery_plugged ? ' ⚡' : ''}`;
       }
     } else {
-      hero.className = 'rh-hero offline';
-      dotRH.className = 'dot';
-      badge.textContent = d.demo_mode ? 'DEMO MODE' : 'OFFLINE';
-      sub.textContent = d.demo_mode
-        ? 'Running simulated desktop preview (live Rayhunter attaches automatically on Orbic).'
-        : 'Rayhunter daemon not reachable on :8080.';
+      hero.className = 'rh-hero offline'; dotRH.className = 'dot'; badge.textContent = d.demo_mode ? 'DEMO MODE' : 'OFFLINE';
+      sub.textContent = d.demo_mode ? 'Running simulated desktop preview.' : 'Rayhunter daemon not reachable on :8080.';
     }
 
     const cell = d.current_cell;
@@ -520,76 +547,159 @@ async function refreshStatus() {
     } else {
       updateSignalBars(-120);
       document.getElementById('cellCarrier').textContent = 'Cellular: Scanning...';
-      document.getElementById('cellMeta').textContent = 'Polling Orbic modem AT interface';
+      document.getElementById('cellMeta').textContent = 'Polling Orbic modem AT interfaces';
     }
 
-    if (d.companion && d.companion.connected) {
+    // Multi-XIAO status summary
+    const activeNodes = (d.companions || []).filter(c => c.connected);
+    if (activeNodes.length > 0) {
       document.getElementById('dotS3').className = 'dot ok';
-      const tags = [d.companion.node_id || 'S3'];
-      if (d.companion.has_lora) tags.push('SX1262');
-      if (d.companion.has_gps) tags.push('GPS');
-      document.getElementById('txtS3').textContent = 'XIAO: ' + tags.join('+');
+      const labels = activeNodes.map(c => {
+        const t = [c.node_id || 'S3'];
+        if (c.has_lora) t.push('LoRa');
+        if (c.has_gps) t.push('GPS');
+        if (c.has_oled) t.push('OLED');
+        return t.join('+');
+      });
+      document.getElementById('txtS3').textContent = `XIAO (${activeNodes.length}): ` + labels.join(' | ');
     } else {
       document.getElementById('dotS3').className = 'dot';
-      document.getElementById('txtS3').textContent = 'XIAO S3: Standalone';
+      document.getElementById('txtS3').textContent = 'XIAO: Standalone';
     }
   } catch (e) {}
 }
 
 async function refreshObs() {
   try {
-    const q = currentFilter ? `?type=${encodeURIComponent(currentFilter)}&limit=150` : '?limit=150';
+    const q = currentFilter ? `?type=${encodeURIComponent(currentFilter)}&limit=300` : '?limit=300';
     const r = await fetch('/api/v1/observations' + q);
-    const list = await r.json();
-    const tb = document.getElementById('obsBody');
-    tb.innerHTML = list.map(o => {
-      const gpsTxt = (o.gps && o.gps.valid) ? `${o.gps.lat.toFixed(4)}, ${o.gps.lon.toFixed(4)}` : '--';
-      let chips = '';
-      if (o.tracker_tag) chips += `<span class="tag-chip rid">${esc(o.tracker_tag)}</span>`;
-      if (o.remote_id && o.remote_id.basic_id) chips += `<span class="tag-chip rid">UAS:${esc(o.remote_id.basic_id)}</span>`;
-      else if (o.vendor_ies && o.vendor_ies.length) chips += `<span class="tag-chip">IE:${esc(o.vendor_ies.join(','))}</span>`;
+    lastObsList = await r.json();
+    renderObsTable();
+  } catch (e) {}
+}
+
+function renderObsTable() {
+  const q = (document.getElementById('searchBox')?.value || '').trim().toLowerCase();
+  const sortBy = document.getElementById('sortBox')?.value || 'recent';
+  let list = lastObsList.filter(o => {
+    if (!q) return true;
+    return (o.id || '').toLowerCase().includes(q)
+      || (o.name || '').toLowerCase().includes(q)
+      || (o.vendor || '').toLowerCase().includes(q)
+      || (o.auth_mode || '').toLowerCase().includes(q)
+      || (o.tracker_tag || '').toLowerCase().includes(q);
+  });
+  if (sortBy === 'rssi') list.sort((a, b) => (b.rssi || -120) - (a.rssi || -120));
+  else if (sortBy === 'seen') list.sort((a, b) => (b.seen_count || 0) - (a.seen_count || 0));
+
+  const tb = document.getElementById('obsBody');
+  tb.innerHTML = list.slice(0, 200).map((o, i) => {
+    const gpsTxt = (o.gps && o.gps.valid) ? `${o.gps.lat.toFixed(4)}, ${o.gps.lon.toFixed(4)}` : '--';
+    let chips = '';
+    if (o.tracker_tag) chips += `<span class="tag-chip rid">${esc(o.tracker_tag)}</span>`;
+    if (o.remote_id && o.remote_id.basic_id) chips += `<span class="tag-chip rid">UAS:${esc(o.remote_id.basic_id)}</span>`;
+    else if (o.vendor_ies && o.vendor_ies.length) chips += `<span class="tag-chip">IE:${esc(o.vendor_ies.join(','))}</span>`;
+    return `<tr onclick="openInspector(${i})">
+      <td><span class="badge ${o.type}">${o.type}</span></td>
+      <td>${esc(o.id)}</td>
+      <td class="hide-sm" style="color:var(--muted)">${esc(o.vendor || '--')}</td>
+      <td>${esc(o.name || '<hidden>')}${chips}</td>
+      <td class="hide-sm">${esc(o.auth_mode || '')}</td>
+      <td>${o.channel || '-'}/${o.frequency || '-'}</td>
+      <td>${o.rssi} dBm</td>
+      <td class="hide-sm">${gpsTxt}</td>
+      <td>${o.seen_count}x</td>
+    </tr>`;
+  }).join('');
+  window._renderedObs = list.slice(0, 200);
+}
+
+function openInspector(idx) {
+  const o = (window._renderedObs || [])[idx];
+  if (!o) return;
+  document.getElementById('inspTitle').textContent = `${o.type} // ${o.name || o.id}`;
+  const rows = [
+    ['ID / MAC', o.id],
+    ['Vendor (OUI)', o.vendor || 'Unknown'],
+    ['Name / SSID', o.name || '<hidden>'],
+    ['Auth / Meta', o.auth_mode || '--'],
+    ['Channel / Freq', `${o.channel || '-'} / ${o.frequency || '-'} MHz`],
+    ['RSSI (Best)', `${o.rssi} dBm (${o.best_rssi || o.rssi} dBm)`],
+    ['Seen Count', `${o.seen_count}x (${o.source || '--'})`],
+    ['First / Last', `${new Date(o.first_seen).toLocaleTimeString()} / ${new Date(o.last_seen).toLocaleTimeString()}`],
+  ];
+  if (o.vendor_ies && o.vendor_ies.length) rows.push(['Vendor IEs', o.vendor_ies.join(', ')]);
+  if (o.mfg_id) rows.push(['BLE Mfg ID', o.mfg_id]);
+  if (o.tracker_tag) rows.push(['Tracker Tag', o.tracker_tag]);
+  if (o.service_uuids && o.service_uuids.length) rows.push(['BLE UUIDs', o.service_uuids.join(', ')]);
+  if (o.remote_id) {
+    const r = o.remote_id;
+    rows.push(['OpenDroneID', `UAS: ${r.basic_id || '--'} | Drone: ${r.has_location ? r.drone_lat.toFixed(5)+','+r.drone_lon.toFixed(5)+' ('+r.drone_alt_m.toFixed(0)+'m)' : '--'} | Pilot: ${r.has_operator ? r.operator_lat.toFixed(5)+','+r.operator_lon.toFixed(5) : '--'}`]);
+  }
+  if (o.gps && o.gps.valid) rows.push(['GPS Coords', `${o.gps.lat.toFixed(6)}, ${o.gps.lon.toFixed(6)}`]);
+
+  document.getElementById('inspBody').innerHTML = rows.map(([k, v]) => `<div class="kv-k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
+  let acts = `<button onclick="whitelistMac('${esc(o.id)}');closeInspector()">Whitelist MAC</button>`;
+  if (o.type === 'WIFI' && o.name) {
+    acts += `<button class="primary" onclick="trustQuick('${esc(o.name)}','${esc(o.id)}')">Trust Network (Evil-Twin Watch)</button>`;
+  }
+  if (o.gps && o.gps.valid) {
+    acts += `<a class="btn" target="_blank" href="https://maps.google.com/?q=${o.gps.lat},${o.gps.lon}">Open in Google Maps</a>`;
+  }
+  document.getElementById('inspActions').innerHTML = acts;
+  document.getElementById('inspectorModal').classList.add('open');
+}
+
+function closeInspector() { document.getElementById('inspectorModal').classList.remove('open'); }
+
+async function trustQuick(ssid, bssid) {
+  await fetch('/api/v1/trusted-networks', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ssid, bssid, require_encrypted: true}) });
+  setMsg(`Watching '${ssid}' for Evil-Twin spoofing`);
+  closeInspector();
+}
+
+async function refreshTrackersAndProbes() {
+  try {
+    const [rT, rP] = await Promise.all([fetch('/api/v1/trackers'), fetch('/api/v1/probes')]);
+    const trackers = await rT.json();
+    const probes = await rP.json();
+    document.getElementById('trackersBody').innerHTML = (trackers && trackers.length) ? trackers.map(t => {
+      const arrow = t.trend === 'closer' ? 'CLOSER ↑' : (t.trend === 'away' ? 'AWAY ↓' : 'STEADY');
       return `<tr>
-        <td><span class="badge ${o.type}">${o.type}</span></td>
-        <td>${esc(o.id)}</td>
-        <td class="hide-sm" style="color:var(--muted)">${esc(o.vendor || '--')}</td>
-        <td>${esc(o.name || '<hidden>')}${chips}</td>
-        <td class="hide-sm">${esc(o.auth_mode || '')}</td>
-        <td>${o.channel || '-'}/${o.frequency || '-'}</td>
-        <td>${o.rssi} dBm</td>
-        <td class="hide-sm">${gpsTxt}</td>
-        <td>${o.seen_count}x</td>
+        <td><strong>${esc(t.kind)}</strong></td>
+        <td>${esc(t.id)}</td>
+        <td><span class="badge ${t.trend}">${arrow}</span></td>
+        <td>${t.rssi} dBm (${t.best_rssi})</td>
+        <td>${t.duration_s}s (${t.seen_count}x)</td>
+        <td>${t.cell_count} cells</td>
       </tr>`;
-    }).join('');
+    }).join('') : '<tr><td colspan="6" style="color:var(--muted)">No BLE trackers (AirTag / Tile / SmartTag / Chipolo) detected yet.</td></tr>';
+
+    document.getElementById('probesBody').innerHTML = (probes && probes.length) ? probes.map(p => `<tr>
+      <td>${esc(p.client_mac)}</td>
+      <td style="color:var(--muted)">${esc(p.vendor || '--')}</td>
+      <td>${(p.probed_ssids || []).length ? p.probed_ssids.map(s => `<span class="tag-chip">${esc(s)}</span>`).join('') : '<span style="color:var(--muted)">broadcast probe</span>'}</td>
+      <td>${p.last_rssi} dBm</td>
+      <td>${p.seen_count}x</td>
+    </tr>`).join('') : '<tr><td colspan="5" style="color:var(--muted)">No Wi-Fi probe requests captured yet (requires XIAO ESP32-S3 companion).</td></tr>';
   } catch (e) {}
 }
 
 async function refreshMap() {
   try {
-    const [rMap, rObs] = await Promise.all([
-      fetch('/api/v1/map'),
-      fetch('/api/v1/observations?limit=150')
-    ]);
+    const [rMap, rObs] = await Promise.all([fetch('/api/v1/map'), fetch('/api/v1/observations?limit=150')]);
     lastMapData = await rMap.json();
-    lastObsList = await rObs.json();
-    drawMapOrRadar(lastMapData, lastObsList);
+    const obs = await rObs.json();
+    drawMapOrRadar(lastMapData, obs);
   } catch (e) {}
 }
 
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0);
-}
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0); }
 
 function latLonToWorldPx(lat, lon, z) {
   const sinLat = Math.sin(lat * Math.PI / 180);
   const scale = 256 * Math.pow(2, z);
-  const x = ((lon + 180) / 360) * scale;
-  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
-  return [x, y];
+  return [((lon + 180) / 360) * scale, (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale];
 }
 
 function getTileImage(z, tx, ty) {
@@ -597,20 +707,11 @@ function getTileImage(z, tx, ty) {
   if (tileCache.has(key)) return tileCache.get(key);
   const img = new Image();
   const entry = { img, loaded: false, failed: false };
-  img.onload = () => {
-    entry.loaded = true;
-    if (activeTab === 'map' && mapMode === 'map' && lastMapData) {
-      drawMapOrRadar(lastMapData, lastObsList);
-    }
-  };
+  img.onload = () => { entry.loaded = true; if (activeTab === 'map' && mapMode === 'map' && lastMapData) drawMapOrRadar(lastMapData, lastObsList); };
   img.onerror = () => { entry.failed = true; };
-  // Esri World Street Map (free, no API key, no localhost Referer block; note {z}/{y}/{x} order)
   img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${ty}/${tx}`;
   tileCache.set(key, entry);
-  if (tileCache.size > 160) {
-    const firstKey = tileCache.keys().next().value;
-    tileCache.delete(firstKey);
-  }
+  if (tileCache.size > 160) tileCache.delete(tileCache.keys().next().value);
   return entry;
 }
 
@@ -618,121 +719,65 @@ function drawMapOrRadar(d, obsList) {
   const canvas = document.getElementById('radarCanvas');
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  const W = Math.max(300, Math.floor(rect.width));
-  const H = 420;
-  canvas.width = W * dpr;
-  canvas.height = H * dpr;
+  const W = Math.max(300, Math.floor(rect.width)), H = 420;
+  canvas.width = W * dpr; canvas.height = H * dpr;
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
-
-  if (mapMode === 'radar') {
-    drawRSSIRadar(ctx, W, H, obsList || []);
-  } else {
-    drawStreetMap(ctx, W, H, d || {});
-  }
+  if (mapMode === 'radar') drawRSSIRadar(ctx, W, H, obsList || []);
+  else drawStreetMap(ctx, W, H, d || {});
 }
 
 function drawRSSIRadar(ctx, W, H, obsList) {
-  ctx.fillStyle = '#080c11';
-  ctx.fillRect(0, 0, W, H);
-  const cx = W / 2, cy = H / 2;
-  const maxR = Math.min(W, H) * 0.44;
-
-  // Concentric RSSI range rings (-40, -60, -80, -95 dBm)
-  const rings = [
-    { frac: 0.25, label: '-45 dBm' },
-    { frac: 0.50, label: '-65 dBm' },
-    { frac: 0.75, label: '-80 dBm' },
-    { frac: 1.00, label: '-95 dBm' }
-  ];
-  ctx.strokeStyle = '#182b3d';
-  ctx.lineWidth = 1;
-  ctx.font = '10px monospace';
-  ctx.fillStyle = '#536c84';
-  ctx.textAlign = 'left';
-  rings.forEach(rg => {
-    const r = maxR * rg.frac;
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillText(rg.label, cx + 4, cy - r + 12);
+  ctx.fillStyle = '#080c11'; ctx.fillRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2, maxR = Math.min(W, H) * 0.44;
+  ctx.strokeStyle = '#182b3d'; ctx.lineWidth = 1; ctx.font = '10px monospace'; ctx.fillStyle = '#536c84'; ctx.textAlign = 'left';
+  [{f:0.25,l:'-45 dBm'},{f:0.5,l:'-65 dBm'},{f:0.75,l:'-80 dBm'},{f:1,l:'-95 dBm'}].forEach(rg => {
+    const r = maxR * rg.f; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.fillText(rg.l, cx + 4, cy - r + 12);
   });
-
-  // Crosshairs
-  ctx.beginPath();
-  ctx.moveTo(cx - maxR, cy); ctx.lineTo(cx + maxR, cy);
-  ctx.moveTo(cx, cy - maxR); ctx.lineTo(cx, cy + maxR);
-  ctx.stroke();
-
-  // Subtle radar sector sweep
+  ctx.beginPath(); ctx.moveTo(cx - maxR, cy); ctx.lineTo(cx + maxR, cy); ctx.moveTo(cx, cy - maxR); ctx.lineTo(cx, cy + maxR); ctx.stroke();
   const angle = ((Date.now() / 35) % 360) * Math.PI / 180;
   const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR);
-  grad.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
-  grad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.arc(cx, cy, maxR, angle - 0.35, angle);
-  ctx.closePath();
-  ctx.fill();
+  grad.addColorStop(0, 'rgba(56,189,248,0.14)'); grad.addColorStop(1, 'rgba(56,189,248,0.01)');
+  ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, maxR, angle - 0.35, angle); ctx.closePath(); ctx.fill();
 
-  // Sort by strongest RSSI so top signals get clean labels
   const sorted = [...obsList].sort((a, b) => (b.rssi || -100) - (a.rssi || -100));
   let labeled = 0;
-
   sorted.forEach(o => {
     const rssi = Math.max(-100, Math.min(-30, o.rssi || -90));
-    const norm = (rssi - (-30)) / (-100 - (-30)); // 0 near center (-30), 1 outer (-100)
-    const dist = Math.max(12, norm * maxR);
+    const dist = Math.max(12, ((rssi - (-30)) / (-100 - (-30))) * maxR);
     const theta = ((hashStr(o.id || o.name || 'x') % 3600) / 3600) * Math.PI * 2;
-    const x = cx + Math.cos(theta) * dist;
-    const y = cy + Math.sin(theta) * dist;
-
+    const x = cx + Math.cos(theta) * dist, y = cy + Math.sin(theta) * dist;
     let col = '#7dd3fc', rad = 3.5;
-    if (o.type === 'BLE') { col = '#c084fc'; rad = 3.5; }
+    if (o.type === 'BLE') col = '#c084fc';
     else if (o.type === 'LTE' || o.type === 'GSM' || o.type === 'NR') { col = '#22c55e'; rad = 5.5; }
     else if (o.type === 'LORA') { col = '#a5b4fc'; rad = 5.5; }
     else if (o.type === 'WIFI_PROBE') { col = '#fcd34d'; rad = 3; }
     if (o.remote_id || (o.vendor_ies && o.vendor_ies.includes('FA:0B:BC'))) { col = '#fb923c'; rad = 6; }
-
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
-
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
     if (labeled < 10) {
       const lbl = (o.name && o.name !== '<hidden>') ? o.name : (o.vendor || o.id.slice(-8));
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '10px monospace';
-      ctx.textAlign = x >= cx ? 'left' : 'right';
+      ctx.fillStyle = '#cbd5e1'; ctx.font = '10px monospace'; ctx.textAlign = x >= cx ? 'left' : 'right';
       ctx.fillText(`${lbl.slice(0, 16)} (${o.rssi})`, x + (x >= cx ? 7 : -7), y + 3);
       labeled++;
     }
   });
-
-  // Orbic center dot
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2); ctx.fill();
-
-  document.getElementById('mapStats').textContent =
-    `RF Signal Radar • Plotting ${obsList.length} live signals by RSSI strength (100% offline)`;
+  ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2); ctx.fill();
+  document.getElementById('mapStats').textContent = `RF Signal Radar • Plotting ${obsList.length} live signals by RSSI (100% offline)`;
 }
 
 function drawStreetMap(ctx, W, H, d) {
-  ctx.fillStyle = '#080c11';
-  ctx.fillRect(0, 0, W, H);
-
-  // Determine map center (live GPS > last track point > first GPS node)
+  ctx.fillStyle = '#080c11'; ctx.fillRect(0, 0, W, H);
   let cLat = null, cLon = null;
   if (d.gps && d.gps.valid) { cLat = d.gps.lat; cLon = d.gps.lon; }
-  else if (d.track && d.track.length) { const last = d.track[d.track.length - 1]; cLat = last.lat; cLon = last.lon; }
+  else if (d.track && d.track.length) { cLat = d.track[d.track.length - 1].lat; cLon = d.track[d.track.length - 1].lon; }
   else if (d.nodes && d.nodes.length && d.nodes[0].gps) { cLat = d.nodes[0].gps.lat; cLon = d.nodes[0].gps.lon; }
 
   if (cLat === null || cLon === null) {
     ctx.strokeStyle = '#14202e';
     for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-    ctx.fillStyle = '#8294aa';
-    ctx.font = '13px monospace';
-    ctx.textAlign = 'center';
+    ctx.fillStyle = '#8294aa'; ctx.font = '13px monospace'; ctx.textAlign = 'center';
     ctx.fillText('NO GPS FIX YET — Stream ShareGPS/GPS2IP to 192.168.1.1:10110', W / 2, H / 2 - 8);
     ctx.fillText('Tip: Switch to "RF Signal Radar (RSSI)" above to visualize signals without GPS', W / 2, H / 2 + 14);
     document.getElementById('mapStats').textContent = '0 GPS points';
@@ -740,132 +785,85 @@ function drawStreetMap(ctx, W, H, d) {
   }
 
   const [centerWx, centerWy] = latLonToWorldPx(cLat, cLon, mapZoom);
-  const originWx = centerWx - W / 2;
-  const originWy = centerWy - H / 2;
-
-  // Draw fallback subtle dark grid first
-  ctx.strokeStyle = '#121e2b';
-  ctx.lineWidth = 1;
+  const originWx = centerWx - W / 2, originWy = centerWy - H / 2;
+  ctx.strokeStyle = '#121e2b'; ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-  // Draw free OpenStreetMap street tiles rendered in dark mode (zero API key needed)
   const maxTile = Math.pow(2, mapZoom);
-  const startTx = Math.floor(originWx / 256);
-  const endTx   = Math.floor((originWx + W) / 256);
-  const startTy = Math.floor(originWy / 256);
-  const endTy   = Math.floor((originWy + H) / 256);
   let tilesLoaded = 0;
-
   ctx.save();
   ctx.filter = 'invert(92%) hue-rotate(180deg) brightness(86%) contrast(92%) saturate(75%)';
-  for (let tx = startTx; tx <= endTx; tx++) {
-    for (let ty = startTy; ty <= endTy; ty++) {
+  for (let tx = Math.floor(originWx / 256); tx <= Math.floor((originWx + W) / 256); tx++) {
+    for (let ty = Math.floor(originWy / 256); ty <= Math.floor((originWy + H) / 256); ty++) {
       if (ty < 0 || ty >= maxTile) continue;
-      const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
-      const tile = getTileImage(mapZoom, wrapTx, ty);
-      if (tile.loaded) {
-        tilesLoaded++;
-        ctx.drawImage(tile.img, Math.round(tx * 256 - originWx), Math.round(ty * 256 - originWy), 256, 256);
-      }
+      const tile = getTileImage(mapZoom, ((tx % maxTile) + maxTile) % maxTile, ty);
+      if (tile.loaded) { tilesLoaded++; ctx.drawImage(tile.img, Math.round(tx * 256 - originWx), Math.round(ty * 256 - originWy), 256, 256); }
     }
   }
   ctx.restore();
 
-  const proj = (lat, lon) => {
-    const [wx, wy] = latLonToWorldPx(lat, lon, mapZoom);
-    return [wx - originWx, wy - originWy];
-  };
-
-  // Draw GPS breadcrumb route
+  const proj = (lat, lon) => { const [wx, wy] = latLonToWorldPx(lat, lon, mapZoom); return [wx - originWx, wy - originWy]; };
   if (d.track && d.track.length > 1) {
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    d.track.forEach((p, idx) => {
-      const [x, y] = proj(p.lat, p.lon);
-      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.beginPath();
+    d.track.forEach((p, idx) => { const [x, y] = proj(p.lat, p.lon); if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
     ctx.stroke();
   }
-
-  // Draw GPS-tagged RF nodes (subtle deterministic micro-spread when stationary so clustered nodes are visible)
   const stationary = !d.track || d.track.length <= 1;
   (d.nodes || []).forEach(n => {
     let [x, y] = proj(n.gps.lat, n.gps.lon);
     if (stationary) {
-      const h = hashStr(n.id || '');
-      const ang = ((h % 360) * Math.PI) / 180;
+      const ang = ((hashStr(n.id || '') % 360) * Math.PI) / 180;
       const rssi = Math.max(-95, Math.min(-40, n.rssi || -80));
       const spread = 14 + ((rssi - (-40)) / (-95 - (-40))) * 58;
-      x += Math.cos(ang) * spread;
-      y += Math.sin(ang) * spread;
+      x += Math.cos(ang) * spread; y += Math.sin(ang) * spread;
     }
     let col = '#7dd3fc', r = 3.2;
     if (n.type === 'BLE') col = '#c084fc';
     else if (n.type === 'LTE' || n.type === 'GSM' || n.type === 'NR') { col = '#22c55e'; r = 5.5; }
     else if (n.type === 'LORA') { col = '#a5b4fc'; r = 5.5; }
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   });
-
-  // Draw OpenDroneID Drone + Operator vectors
   (d.drones || []).forEach(dr => {
-    const ri = dr.remote_id;
-    if (!ri) return;
+    const ri = dr.remote_id; if (!ri) return;
     let dx, dy;
     if (ri.has_location) {
       [dx, dy] = proj(ri.drone_lat, ri.drone_lon);
-      ctx.fillStyle = '#fb923c';
-      ctx.beginPath(); ctx.arc(dx, dy, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
-      ctx.fillText('DRONE ' + (ri.basic_id || dr.id), dx + 8, dy + 4);
+      ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(dx, dy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace'; ctx.textAlign = 'left'; ctx.fillText('DRONE ' + (ri.basic_id || dr.id), dx + 8, dy + 4);
     }
     if (ri.has_operator) {
       const [ox, oy] = proj(ri.operator_lat, ri.operator_lon);
-      if (ri.has_location) {
-        ctx.strokeStyle = '#fb923c'; ctx.setLineDash([4, 4]);
-        ctx.beginPath(); ctx.moveTo(dx, dy); ctx.lineTo(ox, oy); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2;
-      ctx.strokeRect(ox - 5, oy - 5, 10, 10);
-      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace';
-      ctx.fillText('PILOT', ox + 8, oy + 4);
+      if (ri.has_location) { ctx.strokeStyle = '#fb923c'; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(dx,dy); ctx.lineTo(ox,oy); ctx.stroke(); ctx.setLineDash([]); }
+      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2; ctx.strokeRect(ox - 5, oy - 5, 10, 10);
+      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace'; ctx.fillText('PILOT', ox + 8, oy + 4);
     }
   });
-
-  // Draw Alert rings
-  (d.alerts || []).forEach(a => {
-    const [x, y] = proj(a.gps.lat, a.gps.lon);
-    ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
-  });
-
-  // Draw live GPS position crosshair
-  if (d.gps && d.gps.valid) {
-    const [cx, cy] = proj(d.gps.lat, d.gps.lon);
-    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
-  }
-
-  const modeTag = tilesLoaded > 0 ? 'Dark Street Tiles' : 'Offline Grid';
-  document.getElementById('mapStats').textContent =
-    `${modeTag} (${cLat.toFixed(4)}, ${cLon.toFixed(4)}) • Route: ${(d.track||[]).length} • Nodes: ${(d.nodes||[]).length} • Drones: ${(d.drones||[]).length}`;
+  (d.alerts || []).forEach(a => { const [x, y] = proj(a.gps.lat, a.gps.lon); ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); });
+  if (d.gps && d.gps.valid) { const [cx, cy] = proj(d.gps.lat, d.gps.lon); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill(); }
+  document.getElementById('mapStats').textContent = `${tilesLoaded > 0 ? 'Dark Street Tiles' : 'Offline Grid'} (${cLat.toFixed(4)}, ${cLon.toFixed(4)}) • Route: ${(d.track||[]).length} • Nodes: ${(d.nodes||[]).length}`;
 }
 
 async function refreshAlerts() {
   try {
     const r = await fetch('/api/v1/alerts');
     const list = await r.json();
-    const box = document.getElementById('alertsList');
-    if (!list.length) {
-      box.innerHTML = '<div class="card" style="color:var(--muted)">No alerts triggered yet.</div>';
-      return;
+    if (!alertsBootstrapped) {
+      list.forEach(a => announcedAlertIds.add(a.id));
+      alertsBootstrapped = true;
+    } else if (audioMode > 0) {
+      for (const a of list) {
+        if (!announcedAlertIds.has(a.id)) {
+          announcedAlertIds.add(a.id);
+          if (a.severity === 'high' || a.severity === 'warn') {
+            if (audioMode === 1) playChime(a.severity);
+            else speakText(`${a.severity === 'high' ? 'Alert' : 'Warning'}: ${a.title}`);
+          }
+        }
+      }
     }
+    const box = document.getElementById('alertsList');
+    if (!list.length) { box.innerHTML = '<div class="card" style="color:var(--muted)">No alerts triggered yet.</div>'; return; }
     box.innerHTML = list.map(a => `
       <div class="alert-item ${a.severity} ${a.acked ? 'acked' : ''}">
         <div>
@@ -884,39 +882,23 @@ async function refreshSessions() {
   try {
     const r = await fetch('/api/v1/sessions');
     const list = await r.json();
-    const tb = document.getElementById('sessionsBody');
-    if (!list || !list.length) {
-      tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No saved sessions yet.</td></tr>';
-      return;
-    }
-    tb.innerHTML = list.map(s => `<tr>
+    document.getElementById('sessionsBody').innerHTML = (list && list.length) ? list.map(s => `<tr>
       <td><strong>${esc(s.id)}</strong></td>
       <td>${s.active ? '<span class="badge LTE">ACTIVE</span>' : '<span style="color:var(--muted)">Archived</span>'}</td>
       <td>${new Date(s.updated_at).toLocaleString()}</td>
       <td>${formatBytes(s.size_bytes)}</td>
       <td><a class="btn" href="/api/v1/sessions/export?id=${encodeURIComponent(s.id)}">WiGLE CSV</a></td>
-    </tr>`).join('');
+    </tr>`).join('') : '<tr><td colspan="5" style="color:var(--muted)">No saved sessions yet.</td></tr>';
   } catch (e) {}
 }
 
 async function startNewSession() {
   const r = await fetch('/api/v1/sessions/new', { method: 'POST' });
-  if (r.ok) {
-    const d = await r.json();
-    setMsg('Started fresh session: ' + d.session_id);
-    refreshStatus(); refreshObs(); refreshAlerts(); refreshSessions();
-  }
+  if (r.ok) { const d = await r.json(); setMsg('Started fresh session: ' + d.session_id); refreshStatus(); refreshObs(); refreshAlerts(); refreshSessions(); }
 }
 
-async function ackAlert(id) {
-  await fetch('/api/v1/alerts/ack', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) });
-  refreshAlerts(); refreshStatus();
-}
-
-async function whitelistMac(mac) {
-  await fetch('/api/v1/whitelist', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mac}) });
-  setMsg('Whitelisted ' + mac);
-}
+async function ackAlert(id) { await fetch('/api/v1/alerts/ack', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) }); refreshAlerts(); refreshStatus(); }
+async function whitelistMac(mac) { await fetch('/api/v1/whitelist', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mac}) }); setMsg('Whitelisted ' + mac); }
 
 async function uploadTarget(target) {
   setMsg('Uploading to ' + target + '...');
@@ -928,56 +910,60 @@ async function uploadTarget(target) {
   } catch (e) { setMsg('Upload error: ' + e.message, true); }
 }
 
+async function uploadAll() {
+  setMsg('Uploading to all configured platforms...');
+  try {
+    const r = await fetch('/api/v1/upload/all', { method: 'POST' });
+    const d = await r.json();
+    if (!d.ok) { setMsg(d.error || 'Upload failed', true); return; }
+    const summary = (d.results || []).map(x => `${x.target}: ${x.ok ? 'OK' : 'ERR'}`).join(' | ');
+    setMsg(`Uploaded ${d.rows} rows -> ${summary}`);
+  } catch (e) { setMsg('Upload error: ' + e.message, true); }
+}
+
 function togglePhoneGPS() {
   const btn = document.getElementById('btnPhoneGPS');
-  if (gpsWatchId !== null) {
-    navigator.geolocation.clearWatch(gpsWatchId);
-    gpsWatchId = null;
-    btn.textContent = 'Start Phone GPS Bridge';
-    setMsg('Phone GPS Bridge stopped');
-    return;
-  }
-  if (!navigator.geolocation) {
-    setMsg('Geolocation unavailable (note: mobile browsers require HTTPS or use ShareGPS/GPS2IP on port 10110)', true);
-    return;
-  }
+  if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; btn.textContent = 'Phone GPS Bridge'; setMsg('Phone GPS Bridge stopped'); return; }
+  if (!navigator.geolocation) { setMsg('Geolocation unavailable (use ShareGPS/GPS2IP on port 10110)', true); return; }
   gpsWatchId = navigator.geolocation.watchPosition(async pos => {
-    await fetch('/api/v1/gps', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        lat: pos.coords.latitude,
-        lon: pos.coords.longitude,
-        alt: pos.coords.altitude || 0,
-        acc: pos.coords.accuracy || 10,
-        speed: pos.coords.speed || 0,
-        source: 'phone_browser'
-      })
-    });
+    await fetch('/api/v1/gps', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ lat: pos.coords.latitude, lon: pos.coords.longitude, alt: pos.coords.altitude || 0, acc: pos.coords.accuracy || 10, speed: pos.coords.speed || 0, source: 'phone_browser' }) });
     refreshStatus();
-  }, err => {
-    setMsg('Browser GPS blocked (' + err.message + '). Tip: Use ShareGPS/GPS2IP NMEA -> port 10110', true);
-  }, { enableHighAccuracy: true, maximumAge: 2000 });
+  }, err => { setMsg('Browser GPS blocked (' + err.message + '). Use ShareGPS/GPS2IP -> port 10110', true); }, { enableHighAccuracy: true, maximumAge: 2000 });
   btn.textContent = 'Stop Phone GPS Bridge';
   setMsg('Phone GPS Bridge streaming...');
 }
 
-async function loadRules() {
-  const r = await fetch('/api/v1/rules');
-  const d = await r.json();
-  document.getElementById('rulesEditor').value = JSON.stringify(d, null, 2);
+async function loadTrusted() {
+  const r = await fetch('/api/v1/trusted-networks');
+  const list = await r.json();
+  document.getElementById('trustedList').innerHTML = (list && list.length)
+    ? list.map(t => `<span class="pill" style="margin-right:6px;margin-bottom:6px">${esc(t.ssid)} (${(t.allowed_bssids||[]).join(',') || 'any'}) <a href="#" style="color:#ef4444;margin-left:5px;text-decoration:none" onclick="delTrusted('${esc(t.ssid)}');return false">✕</a></span>`).join('')
+    : 'No trusted networks configured yet (click any Wi-Fi AP row in Live Spectrum to add one in 1 click).';
 }
 
+async function addTrustedNetwork() {
+  const ssid = document.getElementById('tnSsid').value.trim();
+  const bssid = document.getElementById('tnBssid').value.trim();
+  if (!ssid) return;
+  await fetch('/api/v1/trusted-networks', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ssid, bssid, require_encrypted: true}) });
+  document.getElementById('tnSsid').value = ''; document.getElementById('tnBssid').value = '';
+  setMsg(`Added Evil-Twin watch for '${ssid}'`);
+  loadTrusted();
+}
+
+async function delTrusted(ssid) {
+  await fetch('/api/v1/trusted-networks?ssid=' + encodeURIComponent(ssid), { method: 'DELETE' });
+  loadTrusted();
+}
+
+async function loadRules() { const r = await fetch('/api/v1/rules'); document.getElementById('rulesEditor').value = JSON.stringify(await r.json(), null, 2); }
 async function saveRules() {
-  const raw = document.getElementById('rulesEditor').value;
-  const r = await fetch('/api/v1/rules', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: raw });
-  if (r.ok) { const d = await r.json(); setMsg('Reloaded ' + d.count + ' rules'); }
-  else setMsg('Invalid JSON: ' + await r.text(), true);
+  const r = await fetch('/api/v1/rules', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: document.getElementById('rulesEditor').value });
+  if (r.ok) { const d = await r.json(); setMsg('Reloaded ' + d.count + ' rules'); } else setMsg('Invalid JSON: ' + await r.text(), true);
 }
 
 async function loadConfig() {
-  const r = await fetch('/api/v1/config');
-  const d = await r.json();
+  const r = await fetch('/api/v1/config'); const d = await r.json();
   document.getElementById('cfgDeviceName').value = d.device_name || '';
   document.getElementById('cfgWdgUrl').value = d.wdgwars_url || '';
   document.getElementById('cfgNtfy').value = d.ntfy_url || '';
@@ -990,58 +976,29 @@ async function loadConfig() {
 
 async function saveConfig() {
   const body = {
-    device_name: document.getElementById('cfgDeviceName').value,
-    wdgwars_url: document.getElementById('cfgWdgUrl').value,
-    ntfy_url: document.getElementById('cfgNtfy').value,
-    comoving_min_cells: parseInt(document.getElementById('cfgMinCells').value, 10) || 3,
-    wardrift_username: document.getElementById('cfgWdUser').value,
-    wardrift_url: document.getElementById('cfgWdUrl').value,
-    wardrift_login_path: document.getElementById('cfgWdLoginPath').value,
-    wardrift_upload_path: document.getElementById('cfgWdUploadPath').value
+    device_name: document.getElementById('cfgDeviceName').value, wdgwars_url: document.getElementById('cfgWdgUrl').value,
+    ntfy_url: document.getElementById('cfgNtfy').value, comoving_min_cells: parseInt(document.getElementById('cfgMinCells').value, 10) || 3,
+    wardrift_username: document.getElementById('cfgWdUser').value, wardrift_url: document.getElementById('cfgWdUrl').value,
+    wardrift_login_path: document.getElementById('cfgWdLoginPath').value, wardrift_upload_path: document.getElementById('cfgWdUploadPath').value
   };
-  const wt = document.getElementById('cfgWigleToken').value.trim();
-  if (wt) body.wigle_auth_token = wt;
-  const gt = document.getElementById('cfgWdgToken').value.trim();
-  if (gt) body.wdgwars_token = gt;
-  const wp = document.getElementById('cfgWdPass').value;
-  if (wp) body.wardrift_password = wp;
-
+  const wt = document.getElementById('cfgWigleToken').value.trim(); if (wt) body.wigle_auth_token = wt;
+  const gt = document.getElementById('cfgWdgToken').value.trim(); if (gt) body.wdgwars_token = gt;
+  const wp = document.getElementById('cfgWdPass').value; if (wp) body.wardrift_password = wp;
   const r = await fetch('/api/v1/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-  if (r.ok) {
-    document.getElementById('cfgWigleToken').value = '';
-    document.getElementById('cfgWdgToken').value = '';
-    document.getElementById('cfgWdPass').value = '';
-    setMsg('Settings saved');
-    refreshStatus();
-  } else setMsg('Save failed', true);
+  if (r.ok) { document.getElementById('cfgWigleToken').value = ''; document.getElementById('cfgWdgToken').value = ''; document.getElementById('cfgWdPass').value = ''; setMsg('Settings saved'); refreshStatus(); }
+  else setMsg('Save failed', true);
 }
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-// Animated tactical boot splash sequence
 let splashDismissed = false;
-function dismissSplash() {
-  if (splashDismissed) return;
-  splashDismissed = true;
-  const el = document.getElementById('splashScreen');
-  if (el) el.classList.add('hide');
-}
+function dismissSplash() { if (splashDismissed) return; splashDismissed = true; const el = document.getElementById('splashScreen'); if (el) el.classList.add('hide'); }
 (function runSplashSequence() {
-  const prog = document.getElementById('splashProg');
-  const log = document.getElementById('splashLog');
-  const steps = [
-    [25, '[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],
-    [55, '[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],
-    [82, '[OK] STARTING NMEA GPS (:10110) & XIAO S3 BRIDGE...'],
-    [100, '[READY] RAYSCOUT ONLINE']
-  ];
-  steps.forEach(([pct, msg], idx) => {
-    setTimeout(() => {
-      if (prog) prog.style.width = pct + '%';
-      if (log) log.textContent = msg;
-    }, idx * 360);
+  const prog = document.getElementById('splashProg'), log = document.getElementById('splashLog');
+  [[25,'[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],[55,'[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],[82,'[OK] STARTING MULTI-XIAO MESH & NMEA GPS (:10110)...'],[100,'[READY] RAYSCOUT v0.4 ONLINE']].forEach(([pct, msg], idx) => {
+    setTimeout(() => { if (prog) prog.style.width = pct + '%'; if (log) log.textContent = msg; }, idx * 350);
   });
-  setTimeout(dismissSplash, 1750);
+  setTimeout(dismissSplash, 1700);
 })();
 
 refreshStatus(); refreshObs(); refreshAlerts();
@@ -1049,6 +1006,7 @@ setInterval(() => {
   refreshStatus(); refreshObs(); refreshAlerts();
   if (activeTab === 'map') refreshMap();
   if (activeTab === 'sessions') refreshSessions();
+  if (activeTab === 'trackers') refreshTrackersAndProbes();
 }, 3000);
 </script>
 </body>

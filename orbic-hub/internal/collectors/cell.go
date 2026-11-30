@@ -47,6 +47,8 @@ var carrierPLMNFallback = map[string][2]int{
 // Note: We NEVER touch /dev/diag so EFF Rayhunter has exclusive baseband diag access.
 var defaultATPorts = []string{
 	"/dev/smd7",
+	"/dev/smd11",
+	"/dev/smd8",
 	"/dev/smd0",
 	"/dev/ttyUSB2",
 	"/dev/ttyUSB1",
@@ -64,42 +66,58 @@ func (c *CellCollector) Run(ctx context.Context) {
 	if c.Interval <= 0 {
 		c.Interval = 10 * time.Second
 	}
-	port := c.resolvePort()
-	if port == "" {
+	ports := c.candidatePorts()
+	if len(ports) == 0 {
 		return // Non-Orbic host or no AT port available; fail gracefully.
 	}
 
+	activePort := ""
 	ticker := time.NewTicker(c.Interval)
 	defer ticker.Stop()
 
-	c.pollOnce(port)
+	tryPoll := func() {
+		if activePort != "" {
+			if c.pollOnce(activePort) {
+				return
+			}
+			activePort = "" // Re-probe if active port stopped responding
+		}
+		for _, p := range ports {
+			if c.pollOnce(p) {
+				activePort = p
+				return
+			}
+		}
+	}
 
+	tryPoll()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			c.pollOnce(port)
+			tryPoll()
 		}
 	}
 }
 
-func (c *CellCollector) resolvePort() string {
+func (c *CellCollector) candidatePorts() []string {
 	if c.Port != "" {
 		if _, err := os.Stat(c.Port); err == nil {
-			return c.Port
+			return []string{c.Port}
 		}
-		return ""
+		return nil
 	}
+	var found []string
 	for _, p := range defaultATPorts {
 		if _, err := os.Stat(p); err == nil {
-			return p
+			found = append(found, p)
 		}
 	}
-	return ""
+	return found
 }
 
-func (c *CellCollector) pollOnce(port string) {
+func (c *CellCollector) pollOnce(port string) bool {
 	resp := sendATBatch(port, []string{
 		"AT+CEREG=2",
 		"AT+COPS=3,0",
@@ -112,11 +130,15 @@ func (c *CellCollector) pollOnce(port string) {
 		"AT+CSQ",
 	})
 	if resp == "" {
-		return
+		return false
 	}
-	if obs, ok := ParseATCellResponse(resp, time.Now().UTC()); ok && c.OnObs != nil {
-		c.OnObs(obs)
+	if obs, ok := ParseATCellResponse(resp, time.Now().UTC()); ok {
+		if c.OnObs != nil {
+			c.OnObs(obs)
+		}
+		return true
 	}
+	return false
 }
 
 func sendATBatch(port string, cmds []string) string {

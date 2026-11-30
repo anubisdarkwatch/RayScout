@@ -94,4 +94,23 @@ func TestServerIngestLoRaRelayAndWiGLEExport(t *testing.T) {
 	if !strings.HasPrefix(csvOut, "WigleWifi-1.6,") || !strings.Contains(csvOut, "AA:BB:CC:11:22:33") {
 		t.Fatalf("unexpected WiGLE CSV:\n%s", csvOut)
 	}
+
+	// 4. Verify v0.4.0 endpoints: KML export, trackers, probes, trusted-networks, and status companions/drive.
+	for _, path := range []string{"/api/v1/trackers", "/api/v1/probes", "/api/v1/trusted-networks", "/api/v1/status"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s HTTP %d: %s", path, w.Code, w.Body.String())
+		}
+		if path == "/api/v1/status" && (!strings.Contains(w.Body.String(), `"companions"`) || !strings.Contains(w.Body.String(), `"drive"`)) {
+			t.Fatalf("status response missing v0.4.0 fields: %s", w.Body.String())
+		}
+	}
+	rKML := httptest.NewRequest(http.MethodGet, "/api/v1/export/session.kml", nil)
+	wKML := httptest.NewRecorder()
+	h.ServeHTTP(wKML, rKML)
+	if wKML.Code != http.StatusOK || !strings.Contains(wKML.Body.String(), "<kml") {
+		t.Fatalf("KML export failed: HTTP %d", wKML.Code)
+	}
 }

@@ -80,3 +80,58 @@ func TestBuildWiGLECSV(t *testing.T) {
 		t.Fatalf("missing expected radio types in CSV:\n%s", out)
 	}
 }
+
+func TestBuildKML(t *testing.T) {
+	now := time.Date(2026, 11, 30, 20, 0, 0, 0, time.UTC)
+	gps := &model.GPSFix{Latitude: 30.2672, Longitude: -97.7431, Altitude: 150, Valid: true}
+	obs := []model.Observation{
+		{
+			Type:     model.RadioWiFi,
+			ID:       "60:60:1F:11:22:33",
+			Name:     "Drone <Test> & Co",
+			Vendor:   "DJI",
+			RSSI:     -60,
+			LastSeen: now,
+			GPS:      gps,
+			RemoteID: &model.RemoteIDInfo{
+				BasicID:     "1581F5FJD23001",
+				DroneLat:    30.2680,
+				DroneLon:    -97.7420,
+				DroneAltM:   120.0,
+				SpeedMS:     11.5,
+				OperatorLat: 30.2650,
+				OperatorLon: -97.7400,
+				HasLocation: true,
+				HasOperator: true,
+			},
+		},
+	}
+	alerts := []model.Alert{
+		{
+			ID:       "a1",
+			Severity: model.SeverityHigh,
+			Title:    "Evil-Twin <Alert>",
+			Detail:   "Rogue AP",
+			GPS:      gps,
+		},
+	}
+	track := []model.GPSFix{
+		{Latitude: 30.2670, Longitude: -97.7435, Altitude: 148, Valid: true},
+		{Latitude: 30.2672, Longitude: -97.7431, Altitude: 150, Valid: true},
+	}
+
+	kmlBytes := BuildKML("TestSession", track, obs, alerts)
+	kml := string(kmlBytes)
+	for _, want := range []string{
+		"<LineString>",
+		"<altitudeMode>absolute</altitudeMode>",
+		"1581F5FJD23001",
+		"Pilot",
+		"Drone &lt;Test&gt; &amp; Co",
+		"Evil-Twin &lt;Alert&gt;",
+	} {
+		if !strings.Contains(kml, want) {
+			t.Fatalf("KML missing %q:\n%s", want, kml)
+		}
+	}
+}

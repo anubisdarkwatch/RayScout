@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"rayscout/internal/model"
 )
 
 // Config holds runtime configuration for the RayScout Orbic Hub.
@@ -43,9 +45,10 @@ type Config struct {
 	WardriftUploadPath string   `json:"wardrift_upload_path"` // e.g. /api/upload
 	WardriftUsername   string   `json:"wardrift_username"`
 	WardriftPassword   string   `json:"wardrift_password"`
-	NtfyURL            string   `json:"ntfy_url"`             // Optional ntfy.sh topic URL for push alerts
-	DeviceName         string   `json:"device_name"`          // Metadata tag written to WiGLE CSV header
-	WhitelistMACs      []string `json:"whitelist_macs"`       // Own devices ignored by co-moving detector
+	NtfyURL            string                 `json:"ntfy_url"`             // Optional ntfy.sh topic URL for push alerts
+	DeviceName         string                 `json:"device_name"`          // Metadata tag written to WiGLE CSV header
+	WhitelistMACs      []string               `json:"whitelist_macs"`       // Own devices ignored by co-moving detector
+	TrustedNetworks    []model.TrustedNetwork `json:"trusted_networks"`     // Known SSIDs/BSSIDs watched for Evil-Twin attacks
 }
 
 // Default returns sensible defaults tuned for the Orbic RC400L running Rayhunter.
@@ -73,6 +76,7 @@ func Default() *Config {
 		WardriftUploadPath:   "/api/upload",
 		DeviceName:           "RayScout-Orbic-RC400L",
 		WhitelistMACs:        []string{},
+		TrustedNetworks:      []model.TrustedNetwork{},
 	}
 }
 
@@ -117,6 +121,7 @@ func (c *Config) Snapshot() Config {
 	defer c.mu.RUnlock()
 	cp := *c
 	cp.WhitelistMACs = append([]string(nil), c.WhitelistMACs...)
+	cp.TrustedNetworks = append([]model.TrustedNetwork(nil), c.TrustedNetworks...)
 	return cp
 }
 

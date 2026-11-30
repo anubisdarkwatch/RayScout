@@ -31,6 +31,18 @@
 #define SETUP_FAIL_THRESHOLD  3       // Failed sync cycles before opening Setup AP
 #define BOOT_BUTTON_PIN       0
 
+// --- Optional 0.96" I2C OLED Pocket HUD (SSD1306 128x64 on free XIAO D4/D5) ---
+// Auto-detected at boot on I2C 0x3C — zero config needed if an OLED is wired in!
+#define OLED_SDA_PIN          5
+#define OLED_SCL_PIN          6
+#define OLED_I2C_ADDR         0x3C
+
+// --- Default Sensor Role (overridable via RayScout-Setup captive portal!) ---
+// "all" = BLE + Probes + LoRa | "ble_probe" = fast BLE/Probes only | "lora_gps" = LoRa/GPS only
+#ifndef SENSOR_ROLE
+#define SENSOR_ROLE           "all"
+#endif
+
 // --- Onboard LED & Optional Piezo Buzzer ---
 // Seeed XIAO ESP32-S3 built-in orange user LED is GPIO21 (active LOW).
 #define STATUS_LED_PIN        21

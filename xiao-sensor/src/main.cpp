@@ -8,9 +8,17 @@
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
 #include <TinyGPSPlus.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 #include <vector>
 
 #include "config.h"
+
+static Adafruit_SSD1306 g_oled(128, 64, &Wire, -1);
+static bool g_oledReady = false;
+static int g_hubWifiCnt = 0, g_hubBleCnt = 0, g_hubCellCnt = 0, g_lastAlertLvl = 0;
+static bool g_lastSyncOK = false;
 
 #ifdef ENABLE_LORA_SX1262
 #include <SPI.h>
@@ -33,6 +41,7 @@ struct RuntimeConfig {
   String pass;
   String hubUrl;
   String nodeId;
+  String role; // "all", "ble_probe", "lora_gps"
 };
 
 static RuntimeConfig g_cfg;
@@ -137,21 +146,63 @@ static String toHex(const std::string &bytes) {
   return out;
 }
 
+static void initOLED() {
+  Wire.begin(OLED_SDA_PIN, OLED_SCL_PIN);
+  Wire.beginTransmission(OLED_I2C_ADDR);
+  if (Wire.endTransmission() != 0) {
+    return; // No OLED attached on D4/D5 — skip silently.
+  }
+  if (g_oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    g_oledReady = true;
+    g_oled.clearDisplay();
+    g_oled.setTextColor(SSD1306_WHITE);
+    g_oled.setTextSize(1);
+    g_oled.setCursor(0, 0);
+    g_oled.println("RAYSCOUT v0.4 HUD");
+    g_oled.println(g_cfg.nodeId);
+    g_oled.println("Booting radios...");
+    g_oled.display();
+    Serial.println("[OLED] SSD1306 128x64 auto-detected on GPIO5/6");
+  }
+}
+
+static void updateOLED(const char *phase) {
+  if (!g_oledReady) return;
+  g_oled.clearDisplay();
+  g_oled.setTextSize(1);
+  g_oled.setCursor(0, 0);
+  g_oled.printf("RAYSCOUT [%s]\n", g_lastSyncOK ? "LINK" : "SCAN");
+  g_oled.printf("ID:%s\n", g_cfg.nodeId.substring(0, 14).c_str());
+  g_oled.printf("W:%d B:%d C:%d\n", g_hubWifiCnt, g_hubBleCnt, g_hubCellCnt);
+  g_oled.printf("GPS:%s ", (g_gps.location.isValid() && g_gps.location.age() < 10000) ? "LOCK" : "--");
+#ifdef ENABLE_LORA_SX1262
+  g_oled.printf("LR:%s\n", loraReady ? "OK" : "NO");
+#else
+  g_oled.println("LR:--");
+#endif
+  if (g_lastAlertLvl >= 2) g_oled.println("!! HIGH ALERT !!");
+  else if (g_lastAlertLvl == 1) g_oled.println("! WARN ALERT !");
+  else g_oled.printf("Phase: %s\n", phase);
+  g_oled.display();
+}
+
 static void loadRuntimeConfig() {
   g_prefs.begin("rayscout", true);
   g_cfg.ssid   = g_prefs.getString("ssid", ORBIC_WIFI_SSID);
   g_cfg.pass   = g_prefs.getString("pass", ORBIC_WIFI_PASS);
   g_cfg.hubUrl = g_prefs.getString("hub_url", ORBIC_HUB_URL);
   g_cfg.nodeId = g_prefs.getString("node_id", NODE_ID);
+  g_cfg.role   = g_prefs.getString("role", SENSOR_ROLE);
   g_prefs.end();
 }
 
-static void saveRuntimeConfig(const String &ssid, const String &pass, const String &hubUrl, const String &nodeId) {
+static void saveRuntimeConfig(const String &ssid, const String &pass, const String &hubUrl, const String &nodeId, const String &role) {
   g_prefs.begin("rayscout", false);
   g_prefs.putString("ssid", ssid);
   g_prefs.putString("pass", pass);
   g_prefs.putString("hub_url", hubUrl);
   g_prefs.putString("node_id", nodeId);
+  g_prefs.putString("role", role);
   g_prefs.end();
 }
 
@@ -181,6 +232,12 @@ static void runCaptiveSetupPortal() {
                   "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_cfg.pass + "' required>"
                   "<label>Orbic Hub Ingest URL</label><input name='hub_url' value='" + g_cfg.hubUrl + "' required>"
                   "<label>Sensor Node ID</label><input name='node_id' value='" + g_cfg.nodeId + "' required>"
+                  "<label>Sensor Role (for Multi-XIAO rigs)</label>"
+                  "<select name='role' style='width:100%;padding:10px;margin:6px 0 14px;background:#121821;color:#fff;border:1px solid #233042;border-radius:6px'>"
+                  "<option value='all'" + String(g_cfg.role == "all" ? " selected" : "") + ">All Radios (BLE + Probes + LoRa)</option>"
+                  "<option value='ble_probe'" + String(g_cfg.role == "ble_probe" ? " selected" : "") + ">Dedicated BLE + Wi-Fi Probes (Fast)</option>"
+                  "<option value='lora_gps'" + String(g_cfg.role == "lora_gps" ? " selected" : "") + ">Dedicated LoRa + Hardware GPS</option>"
+                  "</select>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
     web.send(200, "text/html", html);
   };
@@ -192,9 +249,11 @@ static void runCaptiveSetupPortal() {
     String p = web.arg("pass");
     String u = web.arg("hub_url");
     String n = web.arg("node_id");
-    s.trim(); u.trim(); n.trim();
+    String r = web.arg("role");
+    s.trim(); u.trim(); n.trim(); r.trim();
+    if (r.isEmpty()) r = "all";
     if (!s.isEmpty() && !u.isEmpty()) {
-      saveRuntimeConfig(s, p, u, n.isEmpty() ? String(NODE_ID) : n);
+      saveRuntimeConfig(s, p, u, n.isEmpty() ? String(NODE_ID) : n, r);
       web.send(200, "text/html", "<html><body style='font-family:monospace;background:#0b0f14;color:#22c55e;padding:24px'><h2>Saved!</h2><p>Rebooting XIAO to connect to your Orbic hotspot...</p></body></html>");
       saved = true;
     } else {
@@ -504,12 +563,14 @@ static void syncWithOrbicHub() {
 
   JsonDocument doc;
   doc["node_id"] = g_cfg.nodeId;
+  doc["role"] = g_cfg.role;
 #ifdef ENABLE_LORA_SX1262
   doc["has_lora"] = loraReady;
 #else
   doc["has_lora"] = false;
 #endif
   doc["has_gps"] = g_gpsEverSeen;
+  doc["has_oled"] = g_oledReady;
   doc["uptime_sec"] = millis() / 1000;
   doc["deauth_frames"] = (uint32_t)g_deauthFrames;
 
@@ -562,6 +623,11 @@ static void syncWithOrbicHub() {
     JsonDocument respDoc;
     if (deserializeJson(respDoc, respBody) == DeserializationError::Ok) {
       alertLevel = respDoc["alert_level"] | 0;
+      g_hubWifiCnt = respDoc["total_wifi"] | g_hubWifiCnt;
+      g_hubBleCnt  = respDoc["total_ble"]  | g_hubBleCnt;
+      g_hubCellCnt = respDoc["total_cell"] | g_hubCellCnt;
+      g_lastAlertLvl = alertLevel;
+      g_lastSyncOK = true;
 #ifdef ENABLE_LORA_SX1262
       JsonArray alerts = respDoc["lora_alerts"].as<JsonArray>();
       for (JsonVariant v : alerts) {
@@ -569,8 +635,10 @@ static void syncWithOrbicHub() {
       }
 #endif
     }
+    updateOLED("Synced");
     signalFeedback(alertLevel);
   } else {
+    g_lastSyncOK = false;
     Serial.printf("[Sync] POST failed: HTTP %d\n", code);
   }
   http.end();
@@ -586,10 +654,12 @@ void setup() {
   setLED(false);
 
   loadRuntimeConfig();
-  Serial.printf("\n=== RayScout XIAO Sensor v0.2 (%s) ===\n", g_cfg.nodeId.c_str());
+  initOLED();
+  Serial.printf("\n=== RayScout XIAO Sensor v0.4 (%s, role=%s) ===\n", g_cfg.nodeId.c_str(), g_cfg.role.c_str());
 
   // Hold BOOT button during power-on (or leave placeholder Wi-Fi) to launch Setup Portal immediately.
   if (digitalRead(BOOT_BUTTON_PIN) == LOW || g_cfg.ssid == "Orbic-Speed-4G") {
+    updateOLED("Setup AP");
     runCaptiveSetupPortal();
   }
 
@@ -599,6 +669,7 @@ void setup() {
 #ifdef ENABLE_LORA_SX1262
   initLoRa();
 #endif
+  updateOLED("Ready");
 }
 
 void loop() {
@@ -607,18 +678,33 @@ void loop() {
   pollLoRaPassiveRx();
 #endif
 
-  // 1) BLE 5.0 scan window (AirTag Continuity + OpenDroneID 0xFFFA + UUIDs)
-  runBLEScanPhase();
-  drainGPS();
+  if (g_cfg.role != "lora_gps") {
+    // 1) BLE 5.0 scan window (AirTag Continuity + OpenDroneID 0xFFFA + UUIDs)
+    updateOLED("BLE Scan");
+    runBLEScanPhase();
+    drainGPS();
 
-  // 2) 2.4 GHz Wi-Fi promiscuous probe + deauth window
-  runWiFiSniffPhase();
-  drainGPS();
+    // 2) 2.4 GHz Wi-Fi promiscuous probe + deauth window
+    updateOLED("WiFi Sniff");
+    runWiFiSniffPhase();
+    drainGPS();
+  } else {
+    // Dedicated LoRa + GPS node: dwell silently listening for LoRa packets & GPS fixes
+    updateOLED("LoRa+GPS");
+    for (int i = 0; i < 40; i++) {
+      drainGPS();
+#ifdef ENABLE_LORA_SX1262
+      pollLoRaPassiveRx();
+#endif
+      delay(100);
+    }
+  }
 
 #ifdef ENABLE_LORA_SX1262
   pollLoRaPassiveRx();
 #endif
 
-  // 3) Sync batch to Orbic RC400L + receive LoRa relay alerts & LED/buzzer alert level
+  // 3) Sync batch to Orbic RC400L + receive LoRa relay alerts & LED/buzzer/OLED status
+  updateOLED("Syncing");
   syncWithOrbicHub();
 }

@@ -19,9 +19,9 @@ RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/E
 
 | Mode | Hardware | What It Monitors & Does |
 | :--- | :--- | :--- |
-| **Standalone Core** | **Orbic RC400L** (with EFF Rayhunter) | Dual-band **2.4 GHz & 5 GHz Wi-Fi AP scanning** (with offline OUI vendor lookup & full **ASTM F3411 / OpenDroneID** drone + pilot coordinate decoding), **LTE/GSM/WCDMA/NR numeric MCC/MNC cell-tower logging**, live **EFF Rayhunter sentinel banner** (warnings, QMDL size, battery %, 5-bar cellular signal), **Co-Moving / Persistent AP tracking**, **crash-safe session persistence**, **Live Offline Map & Radar tab**, and **WiGLE v1.6 / WDGWars / Wardrift / GeoJSON** export & upload. |
-| **+ BLE & Probe Companion** | **Seeed XIAO ESP32-S3** | Adds **BLE 5.0 scanning** (zero-noise **Apple AirTag/FindMy Continuity `0x12/0x19`** filtering, BLE `0xFFFA` OpenDroneID capture, GATT UUIDs), **2.4 GHz Wi-Fi promiscuous probe-request sniffing**, **deauth flood detection**, **no-code `RayScout-Setup` captive portal Wi-Fi config**, **onboard LED + optional piezo buzzer alerts**, and optional **UART GPS** (`GPIO43/44`). |
-| **+ Sub-GHz LoRa Relay** | **Seeed Wio-SX1262 + XIAO ESP32-S3** | Everything above **plus** **915 MHz LoRa off-grid alert relaying** (broadcasts high-priority Rayhunter/RayScout alerts even when cellular is down) and passive **Meshtastic / LoRa header decoding** (`MESH-!nodeid`, hop count, RSSI/SNR). |
+| **Standalone Core** | **Orbic RC400L** (with EFF Rayhunter) | Dual-band **2.4 GHz & 5 GHz Wi-Fi AP scanning** (with offline OUI vendor lookup & full **ASTM F3411 / OpenDroneID** drone + pilot coordinate decoding), **multi-port SIM-less LTE/GSM/WCDMA/NR cell-tower scanner**, live **EFF Rayhunter sentinel banner** (warnings, QMDL size, battery %, 5-bar cellular signal), **Evil-Twin / Known-Network Watchdog**, **Co-Moving Tracker**, **Search/Sort/Click-to-Inspect Spectrum**, **Hands-Free Car Audio/Voice Alerts**, **Live Drive Telemetry**, **Live Dark Street Map & RF Radar**, and **WiGLE v1.6 / GeoJSON / Google Earth 3D KML** export + **One-Click Upload All** (WiGLE + WDGWars + Wardrift). |
+| **+ BLE & Probe Companion** | **Seeed XIAO ESP32-S3** *(Multi-XIAO supported)* | Adds **BLE 5.0 scanning** (zero-noise **Apple AirTag/FindMy Continuity `0x12/0x19`** filtering + **Tracker Proximity Trend Panel**, BLE `0xFFFA` OpenDroneID capture, GATT UUIDs), **2.4 GHz Wi-Fi Probe Request Profiler** + **deauth flood detection**, **no-code `RayScout-Setup` captive portal** (Wi-Fi + Multi-XIAO role selector), **auto-detect 0.96" I2C SSD1306 OLED Pocket HUD** (`GPIO5/6`), **LED + piezo buzzer**, and optional **UART GPS** (`GPIO43/44`). |
+| **+ Sub-GHz LoRa Relay** | **Seeed Wio-SX1262 + XIAO ESP32-S3** | Everything above **plus** **915 MHz LoRa off-grid alert relaying** (broadcasts high-priority Rayhunter/RayScout alerts even when cellular is down) and passive **Meshtastic / LoRa header decoding** (`MESH-!nodeid`, hop count, RSSI/SNR). Can run simultaneously alongside a second bare XIAO ESP32-S3! |
 
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
@@ -105,9 +105,8 @@ Because the Orbic RC400L has no built-in GPS receiver, RayScout listens for stan
 From `http://192.168.1.1:8090`, you can either **download files straight to your phone** or configure **one-click direct uploads** in the **Integrations & Settings** tab:
 * **Download WiGLE v1.6 CSV** — Contains GPS-tagged `WIFI`, `BLE`, and `LTE`/`GSM`/`NR` observations in a single spec-compliant `WigleWifi-1.6` file.
 * **Download GeoJSON** — Ready for QGIS, geojson.io, uMap, and community mapping tools.
-* **WiGLE (`wigle.net`)** — Paste your *Encoded API Token* from `wigle.net/account`.
-* **Watch Dogs Go Wars (`wdgwars.pl`)** — Paste your profile upload token.
-* **Wardrift (`wardrift.net`)** — Enter your Wardrift username & password (stored locally in `/data/rayscout/config.json`, never echoed back to the browser).
+* **Download Google Earth 3D KML** — Full 3D `.kml` tour with your GPS drive route, RF pins, security alerts, and altitude-extruded OpenDroneID drone + pilot placemarks.
+* **One-Click Upload All** — Push your current session to every configured service in one tap: **WiGLE (`wigle.net`)**, **Watch Dogs Go Wars (`wdgwars.pl`)**, and **Wardrift (`wardrift.net`)**.
 
 ---
 
@@ -129,6 +128,7 @@ Pre-built XIAO `.bin` firmwares from **GitHub Releases** need **zero coding**:
 | **Wio-SX1262 SPI** | `SCK=7`, `MISO=8`, `MOSI=9` | Native B2B connector |
 | **Wio-SX1262 Control** | `CS=41`, `BUSY=40`, `DIO1=39`, `RST=42` | 906.875 MHz US default, 1.8V TCXO, DIO2 RF switch |
 | **Optional UART GPS** | `TX=43`, `RX=44` (9600 baud) | Free XIAO UART pins for Seeed L76K / BN-220 / ATGM336H |
+| **Optional 0.96" OLED HUD** | `SDA=5` (`D4`), `SCL=6` (`D5`) | Auto-detected SSD1306 (`0x3C`) — displays live Wi-Fi/BLE/Cell/Alert HUD |
 | **Status LED & Buzzer** | `LED=21` (onboard), `Buzzer=1` (`D0`) | Heartbeat blink on sync; rapid flash/chirp on Warn/High alerts |
 
 ### 2. Flash with PlatformIO

@@ -52,38 +52,70 @@ type coMovingTrack struct {
 	Alerted   bool
 }
 
+type trackerState struct {
+	Kind      string
+	Name      string
+	Vendor    string
+	RSSI      int
+	PrevRSSI  int
+	BestRSSI  int
+	FirstSeen time.Time
+	LastSeen  time.Time
+	SeenCount int
+	GPS       *model.GPSFix
+}
+
+type probeState struct {
+	Vendor    string
+	SSIDs     map[string]struct{}
+	LastRSSI  int
+	SeenCount int
+	FirstSeen time.Time
+	LastSeen  time.Time
+}
+
 // Engine holds live observations, alerts, signature rules, co-moving state,
-// cell-tower baseline state, GPS track breadcrumbs, session store, and LoRa queue.
+// cell-tower baseline state, GPS track breadcrumbs, multi-XIAO registry,
+// tracker proximity, probe profiles, session store, and LoRa queue.
 type Engine struct {
-	mu            sync.RWMutex
-	cfg           *config.Config
-	sessStore     *store.SessionStore
-	observations  map[string]*model.Observation // key: TYPE|ID
-	alerts        []model.Alert
-	alertCooldown map[string]time.Time
-	loraQueue     []string
-	track         []model.GPSFix
-	rules         RuleFile
-	coMoving      map[string]*coMovingTrack
-	currentCellID string
-	prevCellType  model.RadioType
-	prevNeighbors int
-	baselineCells map[string]bool // loaded from cell_baseline.csv if present
-	companion     model.CompanionStatus
-	httpClient    *http.Client
-	onNewObs      func(model.Observation)
+	mu             sync.RWMutex
+	cfg            *config.Config
+	sessStore      *store.SessionStore
+	startedAt      time.Time
+	totalSightings int64
+	distanceMeters float64
+	observations   map[string]*model.Observation // key: TYPE|ID
+	alerts         []model.Alert
+	alertCooldown  map[string]time.Time
+	loraQueue      []string
+	track          []model.GPSFix
+	rules          RuleFile
+	coMoving       map[string]*coMovingTrack
+	trackers       map[string]*trackerState
+	probes         map[string]*probeState
+	currentCellID  string
+	prevCellType   model.RadioType
+	prevNeighbors  int
+	baselineCells  map[string]bool // loaded from cell_baseline.csv if present
+	companions     map[string]*model.CompanionStatus
+	httpClient     *http.Client
+	onNewObs       func(model.Observation)
 }
 
 func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 	e := &Engine{
 		cfg:           cfg,
+		startedAt:     time.Now().UTC(),
 		observations:  make(map[string]*model.Observation),
 		alerts:        make([]model.Alert, 0, 128),
 		alertCooldown: make(map[string]time.Time),
 		loraQueue:     make([]string, 0, 32),
 		track:         make([]model.GPSFix, 0, 256),
 		coMoving:      make(map[string]*coMovingTrack),
+		trackers:      make(map[string]*trackerState),
+		probes:        make(map[string]*probeState),
 		baselineCells: make(map[string]bool),
+		companions:    make(map[string]*model.CompanionStatus),
 		httpClient:    &http.Client{Timeout: 4 * time.Second},
 		onNewObs:      onNewObs,
 	}
@@ -131,7 +163,12 @@ func (e *Engine) StartNewSession() (string, error) {
 	e.alerts = make([]model.Alert, 0, 128)
 	e.alertCooldown = make(map[string]time.Time)
 	e.coMoving = make(map[string]*coMovingTrack)
+	e.trackers = make(map[string]*trackerState)
+	e.probes = make(map[string]*probeState)
 	e.track = make([]model.GPSFix, 0, 256)
+	e.startedAt = time.Now().UTC()
+	e.totalSightings = 0
+	e.distanceMeters = 0
 	e.mu.Unlock()
 	if st != nil {
 		newID, err = st.StartNew()
@@ -148,8 +185,12 @@ func (e *Engine) RecordTrackPoint(fix *model.GPSFix) {
 	defer e.mu.Unlock()
 	if len(e.track) > 0 {
 		last := e.track[len(e.track)-1]
-		if haversineMeters(last.Latitude, last.Longitude, fix.Latitude, fix.Longitude) < 15 {
+		d := haversineMeters(last.Latitude, last.Longitude, fix.Latitude, fix.Longitude)
+		if d < 15 {
 			return
+		}
+		if d < 50000 { // guard against sudden GPS cold-start jump
+			e.distanceMeters += d
 		}
 	}
 	e.track = append(e.track, *fix)
@@ -281,6 +322,7 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 	key := string(obs.Type) + "|" + obs.ID
 
 	e.mu.Lock()
+	e.totalSightings++
 	// Cap memory footprint on the Orbic (512 MB RAM).
 	if len(e.observations) > 15000 {
 		e.evictOldestLocked(2000)
@@ -344,7 +386,18 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		}
 	}
 
-	// Pipeline 3: Modular signature matching (rules.json) + decoded Remote ID enrichment.
+	// Pipeline 3: Evil-Twin watchdog (trusted home/work networks) + Probe Profiler + Tracker Proximity.
+	if obs.Type == model.RadioWiFi {
+		e.evaluateEvilTwinLocked(obs)
+	}
+	if obs.Type == model.RadioWiFiProbe {
+		e.recordProbeLocked(obs)
+	}
+	if obs.Type == model.RadioBLE {
+		e.recordTrackerLocked(obs)
+	}
+
+	// Pipeline 4: Modular signature matching (rules.json) + decoded Remote ID enrichment.
 	e.evaluateSignaturesLocked(obs)
 	if obs.RemoteID != nil && (obs.RemoteID.BasicID != "" || obs.RemoteID.HasLocation || obs.RemoteID.HasOperator) {
 		e.emitDecodedRemoteIDLocked(obs)
@@ -360,19 +413,29 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 	}
 }
 
-// IngestCompanionBatch handles batched telemetry from the XIAO ESP32-S3 (+ optional Wio-SX1262).
+// IngestCompanionBatch handles batched telemetry from one or more XIAO ESP32-S3 (+ optional Wio-SX1262) nodes.
 func (e *Engine) IngestCompanionBatch(batch model.CompanionIngestBatch, remoteIP string, gps *model.GPSFix) model.CompanionIngestResponse {
 	now := time.Now().UTC()
+	nodeID := strings.TrimSpace(batch.NodeID)
+	if nodeID == "" {
+		nodeID = "xiao-s3"
+	}
 
 	e.mu.Lock()
-	e.companion.Connected = true
-	e.companion.NodeID = batch.NodeID
-	e.companion.HasLoRa = batch.HasLoRa
-	e.companion.HasGPS = batch.HasGPS
-	e.companion.LastSeen = now
-	e.companion.TotalBatches++
-	e.companion.TotalDeauths += int64(batch.DeauthFrames)
-	e.companion.LastRemoteIP = remoteIP
+	comp, ok := e.companions[nodeID]
+	if !ok {
+		comp = &model.CompanionStatus{NodeID: nodeID}
+		e.companions[nodeID] = comp
+	}
+	comp.Connected = true
+	comp.Role = batch.Role
+	comp.HasLoRa = batch.HasLoRa
+	comp.HasGPS = batch.HasGPS
+	comp.HasOLED = batch.HasOLED
+	comp.LastSeen = now
+	comp.TotalBatches++
+	comp.TotalDeauths += int64(batch.DeauthFrames)
+	comp.LastRemoteIP = remoteIP
 
 	thresh := e.cfg.Snapshot().DeauthAlertThreshold
 	if thresh <= 0 {
@@ -385,7 +448,7 @@ func (e *Engine) IngestCompanionBatch(batch model.CompanionIngestBatch, remoteIP
 			Severity:  model.SeverityHigh,
 			Category:  "deauth",
 			Title:     "Wi-Fi Deauth/Disassoc Flood Detected",
-			Detail:    fmt.Sprintf("XIAO sensor '%s' observed %d deauth/disassoc frames in one scan window.", batch.NodeID, batch.DeauthFrames),
+			Detail:    fmt.Sprintf("XIAO sensor '%s' observed %d deauth/disassoc frames in one scan window.", nodeID, batch.DeauthFrames),
 			GPS:       gps,
 		}, "deauth-flood", 45*time.Second)
 	}
@@ -395,10 +458,23 @@ func (e *Engine) IngestCompanionBatch(batch model.CompanionIngestBatch, remoteIP
 		e.Ingest(obs, gps)
 	}
 
-	// Piggyback pending LoRa relay alerts & current alert level for XIAO LED/buzzer.
+	// Piggyback pending LoRa relay alerts, current alert level, and live counts for XIAO LED/buzzer/OLED.
 	var loraOut []string
 	alertLevel := 0
+	wifiCnt, bleCnt, cellCnt := 0, 0, 0
 	e.mu.Lock()
+	for _, o := range e.observations {
+		switch o.Type {
+		case model.RadioWiFi:
+			wifiCnt++
+		case model.RadioBLE:
+			bleCnt++
+		default:
+			if isCellular(o.Type) {
+				cellCnt++
+			}
+		}
+	}
 	for _, a := range e.alerts {
 		if !a.Acked && time.Since(a.Timestamp) < 2*time.Minute {
 			if a.Severity == model.SeverityHigh {
@@ -424,6 +500,9 @@ func (e *Engine) IngestCompanionBatch(batch model.CompanionIngestBatch, remoteIP
 		Status:     "ok",
 		Accepted:   len(batch.Observations),
 		AlertLevel: alertLevel,
+		TotalWiFi:  wifiCnt,
+		TotalBLE:   bleCnt,
+		TotalCell:  cellCnt,
 		LoRaAlerts: loraOut,
 	}
 }
@@ -669,7 +748,12 @@ func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Du
 		}
 		if len(e.loraQueue) < 32 {
 			e.loraQueue = append(e.loraQueue, msg)
-			a.RelayedLoRa = e.companion.HasLoRa && time.Since(e.companion.LastSeen) < 60*time.Second
+			for _, c := range e.companions {
+				if c.HasLoRa && time.Since(c.LastSeen) < 60*time.Second {
+					a.RelayedLoRa = true
+					break
+				}
+			}
 		}
 	}
 
@@ -745,15 +829,240 @@ func (e *Engine) AckAlert(id string) bool {
 	return false
 }
 
-// CompanionStatus returns the current status of the optional XIAO ESP32-S3 node.
+// CompanionStatus returns the most recently active XIAO node (for backward compatibility).
 func (e *Engine) CompanionStatus() model.CompanionStatus {
+	list := e.Companions()
+	if len(list) == 0 {
+		return model.CompanionStatus{}
+	}
+	return list[0]
+}
+
+// Companions returns all registered XIAO ESP32-S3 / Wio-SX1262 companion nodes.
+func (e *Engine) Companions() []model.CompanionStatus {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	st := e.companion
-	if st.Connected && time.Since(st.LastSeen) > 45*time.Second {
-		st.Connected = false
+	out := make([]model.CompanionStatus, 0, len(e.companions))
+	for _, c := range e.companions {
+		st := *c
+		if st.Connected && time.Since(st.LastSeen) > 45*time.Second {
+			st.Connected = false
+		}
+		out = append(out, st)
 	}
-	return st
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+// Trackers returns detected BLE trackers (AirTag/Tile/SmartTag/Chipolo) with proximity trends.
+func (e *Engine) Trackers() []model.TrackerSummary {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]model.TrackerSummary, 0, len(e.trackers))
+	for id, t := range e.trackers {
+		trend := "steady"
+		if t.PrevRSSI != 0 {
+			delta := t.RSSI - t.PrevRSSI
+			if delta >= 4 {
+				trend = "closer"
+			} else if delta <= -4 {
+				trend = "away"
+			}
+		}
+		cells := 0
+		if cm, ok := e.coMoving[id]; ok {
+			cells = len(cm.Cells)
+		}
+		out = append(out, model.TrackerSummary{
+			ID:        id,
+			Kind:      t.Kind,
+			Name:      t.Name,
+			Vendor:    t.Vendor,
+			RSSI:      t.RSSI,
+			PrevRSSI:  t.PrevRSSI,
+			BestRSSI:  t.BestRSSI,
+			Trend:     trend,
+			FirstSeen: t.FirstSeen,
+			LastSeen:  t.LastSeen,
+			DurationS: int64(t.LastSeen.Sub(t.FirstSeen).Seconds()),
+			SeenCount: t.SeenCount,
+			CellCount: cells,
+			GPS:       t.GPS,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+// ProbeProfiles returns Wi-Fi Probe Requests grouped by client MAC address.
+func (e *Engine) ProbeProfiles() []model.ProbeProfile {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]model.ProbeProfile, 0, len(e.probes))
+	for mac, p := range e.probes {
+		ssids := make([]string, 0, len(p.SSIDs))
+		for s := range p.SSIDs {
+			ssids = append(ssids, s)
+		}
+		sort.Strings(ssids)
+		out = append(out, model.ProbeProfile{
+			ClientMAC:   mac,
+			Vendor:      p.Vendor,
+			ProbedSSIDs: ssids,
+			LastRSSI:    p.LastRSSI,
+			SeenCount:   p.SeenCount,
+			FirstSeen:   p.FirstSeen,
+			LastSeen:    p.LastSeen,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+// DriveTelemetry returns live wardriving distance, elapsed time, and discovery rate.
+func (e *Engine) DriveTelemetry() model.DriveTelemetry {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	durS := int64(time.Since(e.startedAt).Seconds())
+	if durS < 1 {
+		durS = 1
+	}
+	rate := float64(len(e.observations)) / (float64(durS) / 60.0)
+	return model.DriveTelemetry{
+		DistanceMeters:  math.Round(e.distanceMeters*10) / 10,
+		DistanceMiles:   math.Round((e.distanceMeters/1609.344)*100) / 100,
+		DurationSeconds: durS,
+		NetworksPerMin:  math.Round(rate*10) / 10,
+		TotalSightings:  e.totalSightings,
+		UniqueDevices:   len(e.observations),
+	}
+}
+
+func (e *Engine) evaluateEvilTwinLocked(obs model.Observation) {
+	if obs.Name == "" {
+		return
+	}
+	trusted := e.cfg.Snapshot().TrustedNetworks
+	for _, tn := range trusted {
+		if tn.SSID == "" || !strings.EqualFold(tn.SSID, obs.Name) {
+			continue
+		}
+		authorized := len(tn.AllowedBSSIDs) == 0
+		for _, allowed := range tn.AllowedBSSIDs {
+			if strings.EqualFold(strings.TrimSpace(allowed), obs.ID) {
+				authorized = true
+				break
+			}
+		}
+		upAuth := strings.ToUpper(obs.AuthMode)
+		isOpen := strings.Contains(upAuth, "OPEN") || (!strings.Contains(upAuth, "WPA") && !strings.Contains(upAuth, "WEP") && !strings.Contains(upAuth, "RSN") && !strings.Contains(upAuth, "OWE"))
+		if !authorized {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("evil-%d", obs.LastSeen.UnixNano()),
+				Timestamp: obs.LastSeen,
+				Severity:  model.SeverityHigh,
+				Category:  "evil_twin",
+				Title:     "Possible Evil-Twin AP Detected",
+				Detail:    fmt.Sprintf("Trusted SSID '%s' broadcast by unauthorized BSSID %s (%s, %d dBm, %s).", obs.Name, obs.ID, obs.Vendor, obs.RSSI, obs.AuthMode),
+				DeviceID:  obs.ID,
+				GPS:       obs.GPS,
+			}, "evil|"+obs.Name+"|"+obs.ID, 5*time.Minute)
+		} else if tn.RequireEncrypted && isOpen {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("evil-open-%d", obs.LastSeen.UnixNano()),
+				Timestamp: obs.LastSeen,
+				Severity:  model.SeverityHigh,
+				Category:  "evil_twin",
+				Title:     "Trusted Network Encryption Downgrade",
+				Detail:    fmt.Sprintf("Trusted SSID '%s' (%s) appeared OPEN (%s) instead of encrypted.", obs.Name, obs.ID, obs.AuthMode),
+				DeviceID:  obs.ID,
+				GPS:       obs.GPS,
+			}, "evil-open|"+obs.Name+"|"+obs.ID, 5*time.Minute)
+		}
+	}
+}
+
+func (e *Engine) recordProbeLocked(obs model.Observation) {
+	p, ok := e.probes[obs.ID]
+	if !ok {
+		p = &probeState{
+			Vendor:    obs.Vendor,
+			SSIDs:     make(map[string]struct{}),
+			FirstSeen: obs.FirstSeen,
+		}
+		e.probes[obs.ID] = p
+	}
+	p.LastSeen = obs.LastSeen
+	p.LastRSSI = obs.RSSI
+	p.SeenCount++
+	if obs.Vendor != "" && p.Vendor == "" {
+		p.Vendor = obs.Vendor
+	}
+	if obs.Name != "" {
+		p.SSIDs[obs.Name] = struct{}{}
+	}
+}
+
+func (e *Engine) recordTrackerLocked(obs model.Observation) {
+	kind := classifyTracker(obs)
+	if kind == "" {
+		return
+	}
+	tr, ok := e.trackers[obs.ID]
+	if !ok {
+		tr = &trackerState{
+			Kind:      kind,
+			Name:      obs.Name,
+			Vendor:    obs.Vendor,
+			RSSI:      obs.RSSI,
+			BestRSSI:  obs.RSSI,
+			FirstSeen: obs.FirstSeen,
+			LastSeen:  obs.LastSeen,
+			SeenCount: 1,
+			GPS:       obs.GPS,
+		}
+		e.trackers[obs.ID] = tr
+		return
+	}
+	tr.PrevRSSI = tr.RSSI
+	tr.RSSI = obs.RSSI
+	if obs.RSSI > tr.BestRSSI {
+		tr.BestRSSI = obs.RSSI
+	}
+	tr.LastSeen = obs.LastSeen
+	tr.SeenCount++
+	if obs.Name != "" && tr.Name == "" {
+		tr.Name = obs.Name
+	}
+	if obs.GPS != nil && obs.GPS.Valid {
+		tr.GPS = obs.GPS
+	}
+}
+
+func classifyTracker(obs model.Observation) string {
+	switch strings.ToLower(obs.TrackerTag) {
+	case "airtag_separated":
+		return "AirTag / FindMy"
+	case "tile":
+		return "Tile"
+	case "smarttag":
+		return "Samsung SmartTag"
+	case "chipolo":
+		return "Chipolo"
+	}
+	for _, u := range obs.ServiceUUIDs {
+		up := strings.ToUpper(u)
+		if strings.Contains(up, "FEED") || strings.Contains(up, "FEEC") {
+			return "Tile"
+		}
+		if strings.Contains(up, "FD5A") {
+			return "Samsung SmartTag"
+		}
+		if strings.Contains(up, "FE33") {
+			return "Chipolo"
+		}
+	}
+	return ""
 }
 
 // Stats returns counts grouped by radio type and alert severity.

@@ -134,3 +134,100 @@ func TestCoMovingAndRemoteIDDetection(t *testing.T) {
 		t.Fatalf("missing expected alerts: coMoving=%v decodedRID=%v airTag=%v", sawCoMoving, sawDecodedRID, sawAirTag)
 	}
 }
+
+func TestV04EvilTwinTrackersProbesAndMultiXIAO(t *testing.T) {
+	cfg := config.Default()
+	cfg.RulesPath = ""
+	cfg.CellBaselinePath = ""
+	cfg.TrustedNetworks = []model.TrustedNetwork{
+		{SSID: "HomeNet", AllowedBSSIDs: []string{"AA:BB:CC:00:00:01"}, RequireEncrypted: true},
+	}
+
+	eng := NewEngine(cfg, nil)
+	now := time.Now().UTC()
+
+	// 1. Authorized BSSID should NOT alert.
+	eng.Ingest(model.Observation{
+		Type:      model.RadioWiFi,
+		ID:        "AA:BB:CC:00:00:01",
+		Name:      "HomeNet",
+		AuthMode:  "[WPA2-PSK-CCMP][ESS]",
+		RSSI:      -55,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+	// 2. Unauthorized open Evil-Twin BSSID MUST alert high.
+	eng.Ingest(model.Observation{
+		Type:      model.RadioWiFi,
+		ID:        "DE:AD:00:11:22:33",
+		Name:      "HomeNet",
+		AuthMode:  "[ESS]",
+		RSSI:      -48,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+
+	// 3. BLE Tracker getting closer (-85 -> -55 dBm).
+	for _, rssi := range []int{-85, -80, -72, -55} {
+		eng.Ingest(model.Observation{
+			Type:       model.RadioBLE,
+			ID:         "AA:11:22:33:44:55",
+			Name:       "Apple AirTag",
+			TrackerTag: "airtag_separated",
+			RSSI:       rssi,
+			FirstSeen:  now,
+			LastSeen:   now,
+		}, nil)
+	}
+
+	// 4. Wi-Fi Probe Request profiler grouping multiple SSIDs for one client MAC.
+	eng.Ingest(model.Observation{
+		Type:      model.RadioWiFiProbe,
+		ID:        "60:60:1F:AA:BB:CC",
+		Name:      "CoffeeShopWiFi",
+		RSSI:      -66,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+	eng.Ingest(model.Observation{
+		Type:      model.RadioWiFiProbe,
+		ID:        "60:60:1F:AA:BB:CC",
+		Name:      "AirportFree",
+		RSSI:      -64,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+
+	// 5. Multi-XIAO node registry (two nodes simultaneously).
+	resp1 := eng.IngestCompanionBatch(model.CompanionIngestBatch{NodeID: "xiao-ble-1", Role: "ble_probe", HasOLED: true}, "192.168.1.51", nil)
+	eng.IngestCompanionBatch(model.CompanionIngestBatch{NodeID: "xiao-lora-1", Role: "lora_gps", HasLoRa: true, HasGPS: true}, "192.168.1.52", nil)
+	if len(eng.Companions()) != 2 {
+		t.Fatalf("expected 2 registered companions, got %d", len(eng.Companions()))
+	}
+	if resp1.TotalWiFi < 2 || resp1.TotalBLE < 1 {
+		t.Fatalf("expected OLED HUD counts in ingest response, got %+v", resp1)
+	}
+
+	// Check Evil-Twin alert.
+	var sawEvilTwin bool
+	for _, a := range eng.Alerts() {
+		if a.Category == "evil_twin" && a.DeviceID == "DE:AD:00:11:22:33" && a.Severity == model.SeverityHigh {
+			sawEvilTwin = true
+		}
+	}
+	if !sawEvilTwin {
+		t.Fatalf("expected high-severity evil_twin alert, got %+v", eng.Alerts())
+	}
+
+	// Check Trackers panel output.
+	trackers := eng.Trackers()
+	if len(trackers) != 1 || trackers[0].Trend != "closer" {
+		t.Fatalf("expected 1 tracker trending closer, got %+v", trackers)
+	}
+
+	// Check Probe Profiles.
+	probes := eng.ProbeProfiles()
+	if len(probes) != 1 || len(probes[0].ProbedSSIDs) != 2 || probes[0].Vendor != "DJI" {
+		t.Fatalf("expected 1 probe profile with 2 SSIDs and DJI vendor, got %+v", probes)
+	}
+}

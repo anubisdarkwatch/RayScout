@@ -1,6 +1,6 @@
 {
   "name": "RayScout — XIAO ESP32-S3 (Bare Sensor)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
