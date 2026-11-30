@@ -542,7 +542,6 @@ function getTileImage(z, tx, ty) {
   const key = `${z}/${tx}/${ty}`;
   if (tileCache.has(key)) return tileCache.get(key);
   const img = new Image();
-  img.referrerPolicy = 'no-referrer';
   const entry = { img, loaded: false, failed: false };
   img.onload = () => {
     entry.loaded = true;
@@ -551,7 +550,8 @@ function getTileImage(z, tx, ty) {
     }
   };
   img.onerror = () => { entry.failed = true; };
-  img.src = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
+  // Esri World Street Map (free, no API key, no localhost Referer block; note {z}/{y}/{x} order)
+  img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${ty}/${tx}`;
   tileCache.set(key, entry);
   if (tileCache.size > 160) {
     const firstKey = tileCache.keys().next().value;
