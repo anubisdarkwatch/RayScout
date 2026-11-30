@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="RayScout Logo">
+  <defs>
+    <radialGradient id="rsBg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#112233"/>
+      <stop offset="100%" stop-color="#0b0f14"/>
+    </radialGradient>
+    <linearGradient id="rsCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="rsSweep" x1="50%" y1="50%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#22c55e" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <!-- Shield / Emblem Backing -->
+  <circle cx="120" cy="120" r="112" fill="url(#rsBg)" stroke="url(#rsCyan)" stroke-width="3.5"/>
+  <!-- Concentric Radar Rings -->
+  <circle cx="120" cy="120" r="88" fill="none" stroke="#1d354d" stroke-width="1.5"/>
+  <circle cx="120" cy="120" r="60" fill="none" stroke="#1d354d" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <circle cx="120" cy="120" r="32" fill="none" stroke="#234861" stroke-width="1.5"/>
+  <!-- Crosshair Axis -->
+  <line x1="28" y1="120" x2="212" y2="120" stroke="#1a3147" stroke-width="1.5"/>
+  <line x1="120" y1="28" x2="120" y2="212" stroke="#1a3147" stroke-width="1.5"/>
+  <!-- Radar Sweep Sector -->
+  <path d="M120 120 L120 32 A88 88 0 0 1 196 76 Z" fill="url(#rsSweep)"/>
+  <line x1="120" y1="120" x2="196" y2="76" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Directional RF Signal Arcs -->
+  <path d="M74 62 A72 72 0 0 1 166 62" fill="none" stroke="#22c55e" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M88 78 A50 50 0 0 1 152 78" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+  <!-- Detected Signal Blips -->
+  <circle cx="158" cy="78" r="5" fill="#22c55e"/>
+  <circle cx="158" cy="78" r="9" fill="none" stroke="#22c55e" stroke-width="1.5" opacity="0.6"/>
+  <circle cx="80" cy="152" r="4" fill="#38bdf8"/>
+  <circle cx="164" cy="150" r="4" fill="#a855f7"/>
+  <!-- Center Beacon Core -->
+  <circle cx="120" cy="120" r="10" fill="#0b0f14" stroke="#38bdf8" stroke-width="3"/>
+  <circle cx="120" cy="120" r="4" fill="#22c55e"/>
+</svg>

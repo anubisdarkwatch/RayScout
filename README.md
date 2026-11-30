@@ -1,4 +1,8 @@
-# RayScout
+<p align="center">
+  <img src="assets/rayscout-logo.jpg" alt="RayScout Logo" width="260" />
+</p>
+
+<h1 align="center">RayScout</h1>
 
 **Turn your EFF Rayhunter Orbic RC400L hotspot into a pocketable RF situational awareness, counter-surveillance, and multi-band wardriving rig — with zero Linux commands required to install.**
 
