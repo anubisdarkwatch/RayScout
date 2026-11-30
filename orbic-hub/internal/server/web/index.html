@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout // Orbic RC400L RF &amp; Wardriving Hub</title>
+<title>RayScout v0.2 // Orbic RC400L RF &amp; Wardriving Hub</title>
 <style>
   :root {
     --bg: #0b0f14; --panel: #121821; --border: #233042;
@@ -88,6 +88,8 @@
   .badge.LTE, .badge.GSM, .badge.NR { background: #14532d; color: #86efac; }
   .badge.WIFI_PROBE { background: #78350f; color: #fcd34d; }
   .badge.LORA { background: #1e1b4b; color: #a5b4fc; }
+  .tag-chip { font-size: 0.7rem; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #93c5fd; margin-left: 4px; }
+  .tag-chip.rid { background: #7c2d12; color: #fdba74; }
   .alert-item { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
   .alert-item.warn { border-left-color: var(--warn); }
   .alert-item.high { border-left-color: var(--high); }
@@ -100,13 +102,17 @@
   .sub-head { font-size: 0.8rem; color: var(--accent); margin: 14px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
   .msg { font-size: 0.82rem; color: var(--ok); margin-left: 8px; }
   .msg.err { color: var(--high); }
+  #radarCanvas { width: 100%; height: 420px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.76rem; color: var(--muted); margin-top: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   @media (max-width: 640px) { .hide-sm { display: none; } }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>RAYSCOUT // ORBIC RC400L</h1>
+    <h1>RAYSCOUT v0.2 // ORBIC RC400L</h1>
     <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Optional XIAO ESP32-S3 / Wio-SX1262</div>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:6px">
@@ -167,8 +173,10 @@
 
 <div class="tabs">
   <button class="active" onclick="showTab('spectrum', this)">Live Spectrum</button>
+  <button onclick="showTab('map', this)">Live Map &amp; Radar</button>
   <button onclick="showTab('alerts', this)">Alerts</button>
-  <button onclick="showTab('rules', this)">Signature Rules (JSON)</button>
+  <button onclick="showTab('sessions', this)">Sessions</button>
+  <button onclick="showTab('rules', this)">Signature Rules</button>
   <button onclick="showTab('settings', this)">Integrations &amp; Settings</button>
 </div>
 
@@ -184,7 +192,7 @@
   <table>
     <thead>
       <tr>
-        <th>Type</th><th>ID / MAC</th><th>Name / SSID</th>
+        <th>Type</th><th>ID / MAC</th><th class="hide-sm">Vendor</th><th>Name / SSID</th>
         <th class="hide-sm">Auth / Meta</th><th>Ch/MHz</th><th>RSSI</th>
         <th class="hide-sm">GPS</th><th>Seen</th>
       </tr>
@@ -193,14 +201,50 @@
   </table>
 </section>
 
+<section id="tab-map" class="section">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+      <div class="label">Offline Tactical GPS Breadcrumb Map &amp; RF Radar (100% offline — zero external map tiles needed)</div>
+      <div style="font-size:0.76rem;color:var(--muted)" id="mapStats">Waiting for GPS-tagged points...</div>
+    </div>
+    <canvas id="radarCanvas"></canvas>
+    <div class="legend">
+      <span><i class="swatch" style="background:#38bdf8"></i>GPS Route &amp; Position</span>
+      <span><i class="swatch" style="background:#22c55e"></i>Cell Towers</span>
+      <span><i class="swatch" style="background:#7dd3fc"></i>Wi-Fi APs</span>
+      <span><i class="swatch" style="background:#c084fc"></i>BLE Devices</span>
+      <span><i class="swatch" style="background:#fb923c"></i>OpenDroneID Drone / Pilot</span>
+      <span><i class="swatch" style="background:#ef4444"></i>Alerts</span>
+    </div>
+  </div>
+</section>
+
 <section id="tab-alerts" class="section">
   <div id="alertsList"></div>
+</section>
+
+<section id="tab-sessions" class="section">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+      <div>
+        <div class="label">Crash-Safe Persistent Sessions (/data/rayscout/data/sessions/)</div>
+        <div style="font-size:0.76rem;color:var(--muted)">Automatically saved to flash so drives survive Orbic battery drain or reboots.</div>
+      </div>
+      <button class="primary" onclick="startNewSession()">Start Fresh Session</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Session ID</th><th>Status</th><th>Last Updated</th><th>Journal Size</th><th>Export</th></tr>
+      </thead>
+      <tbody id="sessionsBody"></tbody>
+    </table>
+  </div>
 </section>
 
 <section id="tab-rules" class="section">
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <div class="label">rules.json — Hot-reloadable Wi-Fi / BLE / Remote ID / OUI Signature Watchlist</div>
+      <div class="label">rules.json — Hot-reloadable Wi-Fi / BLE / Remote ID / Tracker / OUI Signature Watchlist</div>
       <button class="primary" onclick="saveRules()">Save &amp; Reload Rules</button>
     </div>
     <textarea id="rulesEditor" rows="18"></textarea>
@@ -273,18 +317,21 @@
 
 <script>
 let currentFilter = '';
+let activeTab = 'spectrum';
 let gpsWatchId = null;
 
-// Point "Open Rayhunter (:8080)" to the same host (works over both localhost USB & 192.168.1.1 Wi-Fi).
 document.getElementById('btnOpenRH').href = `http://${window.location.hostname}:8080`;
 
 function showTab(name, btn) {
+  activeTab = name;
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'rules') loadRules();
   if (name === 'settings') loadConfig();
+  if (name === 'sessions') refreshSessions();
+  if (name === 'map') refreshMap();
 }
 
 function setFilter(f, btn) {
@@ -340,7 +387,6 @@ async function refreshStatus() {
       document.getElementById('txtGPS').textContent = 'GPS: No Fix';
     }
 
-    // Prominent Rayhunter Hero update
     const rh = d.rayhunter || {};
     const hero = document.getElementById('rhHero');
     const dotRH = document.getElementById('dotRH');
@@ -385,7 +431,6 @@ async function refreshStatus() {
         : 'Rayhunter daemon not reachable on :8080.';
     }
 
-    // Prominent Cellular Signal Meter update
     const cell = d.current_cell;
     if (cell) {
       updateSignalBars(cell.rssi);
@@ -418,12 +463,16 @@ async function refreshObs() {
     const tb = document.getElementById('obsBody');
     tb.innerHTML = list.map(o => {
       const gpsTxt = (o.gps && o.gps.valid) ? `${o.gps.lat.toFixed(4)}, ${o.gps.lon.toFixed(4)}` : '--';
-      const extra = (o.vendor_ies && o.vendor_ies.length) ? ` IE:${o.vendor_ies.join(',')}` : '';
+      let chips = '';
+      if (o.tracker_tag) chips += `<span class="tag-chip rid">${esc(o.tracker_tag)}</span>`;
+      if (o.remote_id && o.remote_id.basic_id) chips += `<span class="tag-chip rid">UAS:${esc(o.remote_id.basic_id)}</span>`;
+      else if (o.vendor_ies && o.vendor_ies.length) chips += `<span class="tag-chip">IE:${esc(o.vendor_ies.join(','))}</span>`;
       return `<tr>
         <td><span class="badge ${o.type}">${o.type}</span></td>
         <td>${esc(o.id)}</td>
-        <td>${esc(o.name || '<hidden>')}</td>
-        <td class="hide-sm">${esc((o.auth_mode || '') + extra)}</td>
+        <td class="hide-sm" style="color:var(--muted)">${esc(o.vendor || '--')}</td>
+        <td>${esc(o.name || '<hidden>')}${chips}</td>
+        <td class="hide-sm">${esc(o.auth_mode || '')}</td>
         <td>${o.channel || '-'}/${o.frequency || '-'}</td>
         <td>${o.rssi} dBm</td>
         <td class="hide-sm">${gpsTxt}</td>
@@ -431,6 +480,140 @@ async function refreshObs() {
       </tr>`;
     }).join('');
   } catch (e) {}
+}
+
+async function refreshMap() {
+  try {
+    const r = await fetch('/api/v1/map');
+    const d = await r.json();
+    drawRadarMap(d);
+  } catch (e) {}
+}
+
+function drawRadarMap(d) {
+  const canvas = document.getElementById('radarCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(300, Math.floor(rect.width));
+  const H = 420;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  // Dark grid background
+  ctx.fillStyle = '#080c11';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#14202e';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  const pts = [];
+  if (d.gps && d.gps.valid) pts.push([d.gps.lat, d.gps.lon]);
+  (d.track || []).forEach(p => pts.push([p.lat, p.lon]));
+  (d.nodes || []).forEach(n => { if (n.gps && n.gps.valid) pts.push([n.gps.lat, n.gps.lon]); });
+  (d.drones || []).forEach(dr => {
+    if (dr.remote_id && dr.remote_id.has_location) pts.push([dr.remote_id.drone_lat, dr.remote_id.drone_lon]);
+    if (dr.remote_id && dr.remote_id.has_operator) pts.push([dr.remote_id.operator_lat, dr.remote_id.operator_lon]);
+  });
+
+  if (!pts.length) {
+    // Draw standby concentric radar rings when no GPS fix yet
+    const cx = W / 2, cy = H / 2;
+    ctx.strokeStyle = '#1c3044';
+    [55, 110, 165].forEach(rad => { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke(); });
+    ctx.fillStyle = '#8294aa';
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('NO GPS FIX YET — Stream ShareGPS/GPS2IP to 192.168.1.1:10110', cx, cy - 6);
+    ctx.fillText('or wire a UART GPS to XIAO GPIO43/44', cx, cy + 16);
+    document.getElementById('mapStats').textContent = '0 GPS points';
+    return;
+  }
+
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  pts.forEach(([la, lo]) => {
+    if (la < minLat) minLat = la; if (la > maxLat) maxLat = la;
+    if (lo < minLon) minLon = lo; if (lo > maxLon) maxLon = lo;
+  });
+  const padLat = Math.max(0.0015, (maxLat - minLat) * 0.18);
+  const padLon = Math.max(0.0015, (maxLon - minLon) * 0.18);
+  minLat -= padLat; maxLat += padLat; minLon -= padLon; maxLon += padLon;
+
+  const proj = (lat, lon) => [
+    24 + ((lon - minLon) / (maxLon - minLon)) * (W - 48),
+    H - 24 - ((lat - minLat) / (maxLat - minLat)) * (H - 48)
+  ];
+
+  // Draw GPS breadcrumb route
+  if (d.track && d.track.length > 1) {
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    d.track.forEach((p, idx) => {
+      const [x, y] = proj(p.lat, p.lon);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+
+  // Draw GPS-tagged RF nodes
+  (d.nodes || []).forEach(n => {
+    const [x, y] = proj(n.gps.lat, n.gps.lon);
+    let col = '#7dd3fc', r = 3;
+    if (n.type === 'BLE') col = '#c084fc';
+    else if (n.type === 'LTE' || n.type === 'GSM' || n.type === 'NR') { col = '#22c55e'; r = 5; }
+    else if (n.type === 'LORA') { col = '#a5b4fc'; r = 5; }
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Draw OpenDroneID Drone + Operator vectors
+  (d.drones || []).forEach(dr => {
+    const ri = dr.remote_id;
+    if (!ri) return;
+    let dx, dy;
+    if (ri.has_location) {
+      [dx, dy] = proj(ri.drone_lat, ri.drone_lon);
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath(); ctx.arc(dx, dy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
+      ctx.fillText('DRONE ' + (ri.basic_id || dr.id), dx + 8, dy + 4);
+    }
+    if (ri.has_operator) {
+      const [ox, oy] = proj(ri.operator_lat, ri.operator_lon);
+      if (ri.has_location) {
+        ctx.strokeStyle = '#fb923c'; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(dx, dy); ctx.lineTo(ox, oy); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2;
+      ctx.strokeRect(ox - 5, oy - 5, 10, 10);
+      ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace';
+      ctx.fillText('PILOT', ox + 8, oy + 4);
+    }
+  });
+
+  // Draw Alert markers
+  (d.alerts || []).forEach(a => {
+    const [x, y] = proj(a.gps.lat, a.gps.lon);
+    ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
+  });
+
+  // Draw live position crosshair
+  if (d.gps && d.gps.valid) {
+    const [cx, cy] = proj(d.gps.lat, d.gps.lon);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  document.getElementById('mapStats').textContent =
+    `Route: ${(d.track||[]).length} pts • Nodes: ${(d.nodes||[]).length} • Drones: ${(d.drones||[]).length} • Alerts: ${(d.alerts||[]).length}`;
 }
 
 async function refreshAlerts() {
@@ -454,6 +637,34 @@ async function refreshAlerts() {
         </div>
       </div>`).join('');
   } catch (e) {}
+}
+
+async function refreshSessions() {
+  try {
+    const r = await fetch('/api/v1/sessions');
+    const list = await r.json();
+    const tb = document.getElementById('sessionsBody');
+    if (!list || !list.length) {
+      tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No saved sessions yet.</td></tr>';
+      return;
+    }
+    tb.innerHTML = list.map(s => `<tr>
+      <td><strong>${esc(s.id)}</strong></td>
+      <td>${s.active ? '<span class="badge LTE">ACTIVE</span>' : '<span style="color:var(--muted)">Archived</span>'}</td>
+      <td>${new Date(s.updated_at).toLocaleString()}</td>
+      <td>${formatBytes(s.size_bytes)}</td>
+      <td><a class="btn" href="/api/v1/sessions/export?id=${encodeURIComponent(s.id)}">WiGLE CSV</a></td>
+    </tr>`).join('');
+  } catch (e) {}
+}
+
+async function startNewSession() {
+  const r = await fetch('/api/v1/sessions/new', { method: 'POST' });
+  if (r.ok) {
+    const d = await r.json();
+    setMsg('Started fresh session: ' + d.session_id);
+    refreshStatus(); refreshObs(); refreshAlerts(); refreshSessions();
+  }
 }
 
 async function ackAlert(id) {
@@ -486,7 +697,7 @@ function togglePhoneGPS() {
     return;
   }
   if (!navigator.geolocation) {
-    setMsg('Geolocation unavailable (note: mobile browsers require HTTPS or use NMEA app on port 10110)', true);
+    setMsg('Geolocation unavailable (note: mobile browsers require HTTPS or use ShareGPS/GPS2IP on port 10110)', true);
     return;
   }
   gpsWatchId = navigator.geolocation.watchPosition(async pos => {
@@ -567,7 +778,11 @@ async function saveConfig() {
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 refreshStatus(); refreshObs(); refreshAlerts();
-setInterval(() => { refreshStatus(); refreshObs(); refreshAlerts(); }, 3000);
+setInterval(() => {
+  refreshStatus(); refreshObs(); refreshAlerts();
+  if (activeTab === 'map') refreshMap();
+  if (activeTab === 'sessions') refreshSessions();
+}, 3000);
 </script>
 </body>
 </html>

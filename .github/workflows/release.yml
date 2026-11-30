@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Orbic, Installers & XIAO Firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Go tests
+        working-directory: orbic-hub
+        run: go test -v ./internal/... ./cmd/rayscout
+
+      - name: Build Orbic ARMv7 binary & stage installer payload
+        working-directory: orbic-hub
+        run: |
+          mkdir -p ../dist cmd/installer/payload
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+            go build -trimpath -ldflags="-s -w" -o ../dist/rayscout-linux-armv7 ./cmd/rayscout
+          cp ../dist/rayscout-linux-armv7 cmd/installer/payload/
+          cp ../rules.json cmd/installer/payload/
+          cp ../config.example.json cmd/installer/payload/
+          cp ../scripts/rayscout_daemon cmd/installer/payload/
+
+      - name: Build multi-OS One-Click Orbic Installers
+        working-directory: orbic-hub
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-windows-amd64.exe ./cmd/installer
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-linux-amd64 ./cmd/installer
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-darwin-arm64 ./cmd/installer
+
+      - name: Build pre-compiled XIAO ESP32-S3 & Wio-SX1262 firmware binaries
+        working-directory: xiao-sensor
+        run: |
+          pip install platformio
+          pio run -e xiao_esp32s3
+          pio run -e xiao_esp32s3_sx1262
+          cp .pio/build/xiao_esp32s3/firmware.bin ../dist/rayscout-xiao-esp32s3.bin
+          cp .pio/build/xiao_esp32s3_sx1262/firmware.bin ../dist/rayscout-xiao-esp32s3-sx1262.bin
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/RayScout-Installer-windows-amd64.exe
+            dist/RayScout-Installer-linux-amd64
+            dist/RayScout-Installer-darwin-arm64
+            dist/rayscout-linux-armv7
+            dist/rayscout-xiao-esp32s3.bin
+            dist/rayscout-xiao-esp32s3-sx1262.bin

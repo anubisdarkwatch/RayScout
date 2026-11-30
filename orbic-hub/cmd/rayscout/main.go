@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -15,10 +16,12 @@ import (
 	"rayscout/internal/config"
 	"rayscout/internal/detect"
 	"rayscout/internal/model"
+	"rayscout/internal/oui"
 	"rayscout/internal/server"
+	"rayscout/internal/store"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -52,11 +55,26 @@ func main() {
 	}
 
 	snap := cfg.Snapshot()
+	// Load optional external IEEE OUI override table if present alongside config.
+	if *cfgPath != "" {
+		_ = oui.LoadOverride(filepath.Join(filepath.Dir(*cfgPath), "oui.csv"))
+	}
+
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
 	gpsMgr := collectors.NewGPSManager(snap.RayhunterURL, snap.RayhunterForwardGPS)
 	engine := detect.NewEngine(cfg, nil)
+
+	sessStore, err := store.Open(snap.DataDir)
+	if err != nil {
+		log.Printf("warning: session persistence unavailable (%v); continuing in-memory", err)
+	} else if sessStore != nil {
+		defer sessStore.Close()
+		restored := engine.AttachStore(sessStore)
+		log.Printf("session journal active: %s (restored %d observations)", sessStore.CurrentID(), restored)
+	}
+
 	rhBridge := collectors.NewRayhunterBridge(snap.RayhunterURL, func(a model.Alert) {
 		a.GPS = gpsMgr.Current()
 		engine.PushExternalAlert(a)
@@ -95,7 +113,7 @@ func main() {
 		go rhBridge.Run(ctx)
 	}
 
-	srv := server.New(cfg, *cfgPath, engine, gpsMgr, rhBridge, *demoMode)
+	srv := server.New(cfg, *cfgPath, engine, gpsMgr, rhBridge, sessStore, *demoMode)
 	httpSrv := &http.Server{
 		Addr:              snap.ListenAddr,
 		Handler:           srv.Handler(),

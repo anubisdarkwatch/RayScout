@@ -1,11 +1,14 @@
 package detect
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"testing"
 	"time"
 
 	"rayscout/internal/config"
 	"rayscout/internal/model"
+	"rayscout/internal/oui"
 )
 
 func TestCoMovingAndRemoteIDDetection(t *testing.T) {
@@ -16,22 +19,17 @@ func TestCoMovingAndRemoteIDDetection(t *testing.T) {
 
 	eng := NewEngine(cfg, nil)
 	err := eng.SaveAndReloadRules("", []byte(`{
-		"version":"1.0",
-		"rules":[{
-			"id":"rid",
-			"name":"Drone Remote ID",
-			"category":"remote_id",
-			"severity":"info",
-			"radio_types":["WIFI"],
-			"vendor_ies":["FA:0B:BC"]
-		}]
+		"version":"1.1",
+		"rules":[
+			{"id":"rid","name":"Drone Remote ID","category":"remote_id","severity":"info","radio_types":["WIFI"],"vendor_ies":["FA:0B:BC"]},
+			{"id":"airtag","name":"AirTag Separated","category":"tracker","severity":"warn","radio_types":["BLE"],"tracker_tags":["airtag_separated"]}
+		]
 	}`))
 	if err != nil {
 		t.Fatalf("failed loading rules: %v", err)
 	}
 
 	now := time.Now().UTC()
-	// Move across 3 distinct cell towers while seeing the same mobile AP.
 	for i := 1; i <= 3; i++ {
 		eng.Ingest(model.Observation{
 			Type:      model.RadioLTE,
@@ -52,31 +50,87 @@ func TestCoMovingAndRemoteIDDetection(t *testing.T) {
 		}, nil)
 	}
 
-	// Also inject a Remote ID drone beacon.
+	// Build a valid ASTM F3411 OpenDroneID Message Pack (Basic ID + Location + Operator).
+	pack := make([]byte, 2+3+75)
+	pack[0] = 0x0D // Vendor type OpenDroneID
+	pack[1] = 0x01 // Msg counter
+	pack[2] = 0xF0 // Message Pack type 0xF
+	pack[3] = 25   // Msg size
+	pack[4] = 3    // 3 frames
+	// Frame 0: Basic ID (type 0x0, idType=1 Serial)
+	f0 := pack[5:30]
+	f0[0] = 0x00
+	f0[1] = 0x10
+	copy(f0[2:], "1581F5FJD23001")
+	// Frame 1: Location (type 0x1)
+	f1 := pack[30:55]
+	f1[0] = 0x10
+	f1[3] = 40 // 10.0 m/s
+	dLat := int32(30.2672 * 1e7)
+	dLon := int32(-97.7431 * 1e7)
+	binary.LittleEndian.PutUint32(f1[5:9], uint32(dLat))
+	binary.LittleEndian.PutUint32(f1[9:13], uint32(dLon))
+	binary.LittleEndian.PutUint16(f1[15:17], uint16((120.0+1000.0)*2))
+	// Frame 2: System / Operator (type 0x4)
+	f2 := pack[55:80]
+	f2[0] = 0x40
+	oLat := int32(30.2650 * 1e7)
+	oLon := int32(-97.7400 * 1e7)
+	binary.LittleEndian.PutUint32(f2[2:6], uint32(oLat))
+	binary.LittleEndian.PutUint32(f2[6:10], uint32(oLon))
+
 	eng.Ingest(model.Observation{
-		Type:      model.RadioWiFi,
-		ID:        "60:60:1F:11:22:33",
-		Name:      "RID-1234",
-		VendorIEs: []string{"FA:0B:BC"},
-		RSSI:      -65,
-		FirstSeen: now,
-		LastSeen:  now,
+		Type:        model.RadioWiFi,
+		ID:          "60:60:1F:11:22:33",
+		Name:        "RID-1234",
+		VendorIEs:   []string{"FA:0B:BC"},
+		RemoteIDHex: hex.EncodeToString(pack),
+		RSSI:        -65,
+		FirstSeen:   now,
+		LastSeen:    now,
 	}, nil)
 
-	alerts := eng.Alerts()
-	var sawCoMoving, sawRemoteID bool
-	for _, a := range alerts {
+	// Verified AirTag separated tracker vs normal Apple iPhone (should NOT alert on normal iPhone).
+	eng.Ingest(model.Observation{
+		Type:           model.RadioBLE,
+		ID:             "11:22:33:44:55:66",
+		ManufacturerID: "0x004C",
+		RSSI:           -60,
+		FirstSeen:      now,
+		LastSeen:       now,
+	}, nil)
+	eng.Ingest(model.Observation{
+		Type:           model.RadioBLE,
+		ID:             "77:88:99:AA:BB:CC",
+		ManufacturerID: "0x004C",
+		TrackerTag:     "airtag_separated",
+		RSSI:           -58,
+		FirstSeen:      now,
+		LastSeen:       now,
+	}, nil)
+
+	if v := oui.Lookup("60:60:1F:11:22:33"); v != "DJI" {
+		t.Fatalf("expected OUI vendor DJI, got %q", v)
+	}
+
+	var sawCoMoving, sawDecodedRID, sawAirTag bool
+	for _, a := range eng.Alerts() {
 		if a.Category == "co_moving" {
 			sawCoMoving = true
 		}
-		if a.Category == "remote_id" {
-			sawRemoteID = true
+		if a.Title == "Decoded Drone Remote ID Telemetry" {
+			sawDecodedRID = true
+		}
+		if a.Category == "tracker" {
+			if a.DeviceID == "11:22:33:44:55:66" {
+				t.Fatal("normal Apple device without tracker_tag should not trigger AirTag rule")
+			}
+			if a.DeviceID == "77:88:99:AA:BB:CC" {
+				sawAirTag = true
+			}
 		}
 	}
-	if !sawCoMoving {
-		t.Fatalf("expected co_moving alert, got %+v", alerts)
-	}
-	if !sawRemoteID {
-		t.Fatalf("expected remote_id alert, got %+v", alerts)
+	if !sawCoMoving || !sawDecodedRID || !sawAirTag {
+		t.Fatalf("missing expected alerts: coMoving=%v decodedRID=%v airTag=%v", sawCoMoving, sawDecodedRID, sawAirTag)
 	}
 }

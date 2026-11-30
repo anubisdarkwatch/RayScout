@@ -12,6 +12,7 @@ import (
 	"rayscout/internal/config"
 	"rayscout/internal/detect"
 	"rayscout/internal/model"
+	"rayscout/internal/store"
 )
 
 func TestServerIngestLoRaRelayAndWiGLEExport(t *testing.T) {
@@ -22,8 +23,15 @@ func TestServerIngestLoRaRelayAndWiGLEExport(t *testing.T) {
 
 	gps := collectors.NewGPSManager("", false)
 	eng := detect.NewEngine(cfg, nil)
+	sess, err := store.Open(cfg.DataDir)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer sess.Close()
+	eng.AttachStore(sess)
+
 	rh := collectors.NewRayhunterBridge("", nil)
-	srv := New(cfg, "", eng, gps, rh, true)
+	srv := New(cfg, "", eng, gps, rh, sess, true)
 	h := srv.Handler()
 
 	// 1. Simulate XIAO ESP32-S3 + Wio-SX1262 batch ingest with GPS + BLE + Deauth flood.

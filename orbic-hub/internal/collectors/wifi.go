@@ -17,7 +17,7 @@ var (
 	reFreq      = regexp.MustCompile(`freq:\s+(\d+)`)
 	reSignal    = regexp.MustCompile(`signal:\s+(-?\d+(?:\.\d+)?)`)
 	reSSID      = regexp.MustCompile(`SSID:\s*(.*)$`)
-	reVendorIE  = regexp.MustCompile(`Vendor specific:\s+OUI\s+([0-9a-fA-F:]{8})`)
+	reVendorIE  = regexp.MustCompile(`Vendor specific:\s+OUI\s+([0-9a-fA-F:]{8})(?:,\s*data:\s*([0-9a-fA-F\s]+))?`)
 	reIwlistMac = regexp.MustCompile(`Address:\s+([0-9a-fA-F:]{17})`)
 	reIwlistEss = regexp.MustCompile(`ESSID:"(.*)"`)
 	reIwlistCh  = regexp.MustCompile(`Channel:(\d+)`)
@@ -165,6 +165,10 @@ func ParseIwScan(output string, now time.Time) []model.Observation {
 			if !seenIEs[oui] {
 				seenIEs[oui] = true
 				cur.VendorIEs = append(cur.VendorIEs, oui)
+			}
+			// Capture raw ASTM F3411 / OpenDroneID payload bytes for full drone & pilot decoding.
+			if oui == "FA:0B:BC" && len(m) > 2 && strings.TrimSpace(m[2]) != "" {
+				cur.RemoteIDHex = strings.ReplaceAll(strings.TrimSpace(m[2]), " ", "")
 			}
 		}
 	}

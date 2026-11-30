@@ -10,9 +10,9 @@ RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/E
 
 | Mode | Hardware | What It Monitors & Does |
 | :--- | :--- | :--- |
-| **Standalone Core** | **Orbic RC400L** (with EFF Rayhunter) | Dual-band **2.4 GHz & 5 GHz Wi-Fi AP scanning** (including Beacon Vendor-Specific IEs for FAA/ASTM F3411 Drone Remote ID), **LTE/GSM/WCDMA/NR cell-tower logging**, live **EFF Rayhunter sentinel banner** (warnings, QMDL size, battery %, 5-bar cellular signal), **Co-Moving / Persistent AP tracking**, embedded dark-mode Web UI, and **WiGLE v1.6 / WDGWars / Wardrift / GeoJSON** export & upload. |
-| **+ BLE & Probe Companion** | **Seeed XIAO ESP32-S3** | Adds **BLE 5.0 scanning** (UUIDs, Manufacturer IDs, BLE Remote ID, trackers), **2.4 GHz Wi-Fi promiscuous probe-request sniffing**, **deauth/disassoc flood detection**, and optional **UART GPS** (`GPIO43/44`). |
-| **+ Sub-GHz LoRa Relay** | **Seeed Wio-SX1262 + XIAO ESP32-S3** | Everything above **plus** **915 MHz LoRa off-grid alert relaying** (broadcasts high-priority Rayhunter/RayScout alerts even when cellular is down) and passive LoRa packet/RSSI logging. |
+| **Standalone Core** | **Orbic RC400L** (with EFF Rayhunter) | Dual-band **2.4 GHz & 5 GHz Wi-Fi AP scanning** (with offline OUI vendor lookup & full **ASTM F3411 / OpenDroneID** drone + pilot coordinate decoding), **LTE/GSM/WCDMA/NR numeric MCC/MNC cell-tower logging**, live **EFF Rayhunter sentinel banner** (warnings, QMDL size, battery %, 5-bar cellular signal), **Co-Moving / Persistent AP tracking**, **crash-safe session persistence**, **Live Offline Map & Radar tab**, and **WiGLE v1.6 / WDGWars / Wardrift / GeoJSON** export & upload. |
+| **+ BLE & Probe Companion** | **Seeed XIAO ESP32-S3** | Adds **BLE 5.0 scanning** (zero-noise **Apple AirTag/FindMy Continuity `0x12/0x19`** filtering, BLE `0xFFFA` OpenDroneID capture, GATT UUIDs), **2.4 GHz Wi-Fi promiscuous probe-request sniffing**, **deauth flood detection**, **no-code `RayScout-Setup` captive portal Wi-Fi config**, **onboard LED + optional piezo buzzer alerts**, and optional **UART GPS** (`GPIO43/44`). |
+| **+ Sub-GHz LoRa Relay** | **Seeed Wio-SX1262 + XIAO ESP32-S3** | Everything above **plus** **915 MHz LoRa off-grid alert relaying** (broadcasts high-priority Rayhunter/RayScout alerts even when cellular is down) and passive **Meshtastic / LoRa header decoding** (`MESH-!nodeid`, hop count, RSSI/SNR). |
 
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
@@ -106,14 +106,21 @@ From `http://192.168.1.1:8090`, you can either **download files straight to your
 
 Adding a XIAO ESP32-S3 takes ~2 minutes and unlocks **BLE 5.0**, **2.4 GHz Wi-Fi probe requests**, **deauth flood detection**, and (on the Wio-SX1262 kit) **915 MHz LoRa**.
 
-### 1. Configure Your Orbic Wi-Fi Credentials
-Copy `xiao-sensor/include/secrets.example.h` to **`xiao-sensor/include/secrets.h`** (gitignored) and enter your Orbic's 2.4 GHz hotspot SSID & passphrase:
-```cpp
-#pragma once
-#define ORBIC_WIFI_SSID "Your-Orbic-SSID"
-#define ORBIC_WIFI_PASS "Your-Orbic-Password"
-```
-*(Ensure your Orbic Wi-Fi AP is set to 2.4 GHz, as the ESP32-S3 is a 2.4 GHz Wi-Fi radio.)*
+### 1. Zero-Code Wi-Fi Setup (Captive Portal — Recommended)
+Pre-built XIAO `.bin` firmwares from **GitHub Releases** need **zero coding**:
+1. Power on your freshly flashed XIAO ESP32-S3 (or hold the `B` BOOT button during power-on).
+2. Connect your phone to the **`RayScout-Setup`** Wi-Fi network and open **`http://192.168.4.1`**.
+3. Enter your Orbic's 2.4 GHz Wi-Fi SSID & password and tap **Save & Reboot** (stored permanently in ESP32 NVS flash).
+
+*(Developers building from source can also copy `xiao-sensor/include/secrets.example.h` to gitignored `xiao-sensor/include/secrets.h` to bake in default credentials.)*
+
+### Hardware Pinout Reference (Wio-SX1262 + XIAO ESP32-S3)
+| Subsystem | Pins (ESP32-S3 GPIO) | Notes |
+| :--- | :--- | :--- |
+| **Wio-SX1262 SPI** | `SCK=7`, `MISO=8`, `MOSI=9` | Native B2B connector |
+| **Wio-SX1262 Control** | `CS=41`, `BUSY=40`, `DIO1=39`, `RST=42` | 906.875 MHz US default, 1.8V TCXO, DIO2 RF switch |
+| **Optional UART GPS** | `TX=43`, `RX=44` (9600 baud) | Free XIAO UART pins for Seeed L76K / BN-220 / ATGM336H |
+| **Status LED & Buzzer** | `LED=21` (onboard), `Buzzer=1` (`D0`) | Heartbeat blink on sync; rapid flash/chirp on Warn/High alerts |
 
 ### 2. Flash with PlatformIO
 Install PlatformIO (`pip install --user platformio`), plug in your XIAO board via USB-C, and run:
@@ -132,26 +139,18 @@ python -m platformio run -e xiao_esp32s3_sx1262 -t upload
 2. While holding `B`, **tap `R` (RESET)** (or unplug/replug USB-C), then release `B`.
 3. Run the upload command above, and **tap `R` once** after flashing completes to boot into RayScout!
 
-### Hardware Pinout Reference (Wio-SX1262 + XIAO ESP32-S3)
-| Subsystem | Pins (ESP32-S3 GPIO) | Notes |
-| :--- | :--- | :--- |
-| **Wio-SX1262 SPI** | `SCK=7`, `MISO=8`, `MOSI=9` | Native B2B connector |
-| **Wio-SX1262 Control** | `CS=41`, `BUSY=40`, `DIO1=39`, `RST=42` | 906.875 MHz US default, 1.8V TCXO, DIO2 RF switch |
-| **Optional UART GPS** | `TX=43`, `RX=44` (9600 baud) | Free XIAO UART pins for Seeed L76K / BN-220 / ATGM336H |
-
 ---
 
 ## Customizing Detection Rules (`rules.json`)
 
-You can edit passive signature rules live from the **Signature Rules (JSON)** tab in the Web UI (no restart required). Rules support matching by:
+You can edit passive signature rules live from the **Signature Rules** tab in the Web UI (no restart required). Rules support matching by:
 * `radio_types`: `WIFI`, `BLE`, `WIFI_PROBE`, `LTE`, `GSM`, `LORA`
 * `ouis`: 3-octet MAC prefixes (e.g., `"60:60:1F"`)
 * `name_substrings`: Case-insensitive SSID or BLE name substrings
 * `vendor_ies`: 802.11 Beacon Vendor-Specific IE OUIs (e.g., `"FA:0B:BC"` for ASTM F3411 Drone Remote ID)
 * `mfg_ids`: BLE Company IDs (e.g., `"0x004C"`)
+* `tracker_tags`: Verified BLE tracker payload tags (e.g., `"airtag_separated"` from Apple Continuity `0x12/0x19` inspection — filters out ordinary iPhones/Macs)
 * `service_uuids`: BLE GATT Service UUIDs (e.g., `"FFFA"`, `"FEED"`, `"FD5A"`)
-
-> **Tip:** If you are in a crowded area with lots of Apple devices, remove `"mfg_ids": ["0x004C"]` from the `ble-tracker-findmy` rule in the Web UI to keep alerts quiet and high-signal.
 
 ---
 

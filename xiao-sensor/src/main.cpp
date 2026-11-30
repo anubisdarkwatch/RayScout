@@ -1,6 +1,9 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <Preferences.h>
 #include <esp_wifi.h>
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
@@ -24,15 +27,29 @@ void onLoRaRx() {
 }
 #endif
 
+// Runtime configuration stored in ESP32 NVS (editable via RayScout-Setup captive portal)
+struct RuntimeConfig {
+  String ssid;
+  String pass;
+  String hubUrl;
+  String nodeId;
+};
+
+static RuntimeConfig g_cfg;
+static Preferences g_prefs;
+static int g_syncFailures = 0;
+
 struct SensorObs {
   String type;          // "BLE", "WIFI_PROBE", "LORA"
-  String id;            // MAC or LoRa packet tag
-  String name;          // BLE name, probed SSID, or LoRa summary
+  String id;            // MAC or LoRa node/packet ID
+  String name;          // BLE name, probed SSID, or LoRa telemetry summary
   String authMode;
   int channel;
   int frequency;
   int rssi;
   String mfgId;
+  String trackerTag;    // e.g. "airtag_separated"
+  String ridHex;        // Raw ASTM F3411 BLE 0xFFFA Service Data hex
   std::vector<String> serviceUuids;
   String source;
 };
@@ -56,6 +73,52 @@ static volatile uint8_t g_currentWifiCh = 1;
 static TinyGPSPlus g_gps;
 static bool g_gpsEverSeen = false;
 
+// --- LED & Optional Piezo Buzzer Feedback ---
+static void setLED(bool on) {
+#if STATUS_LED_ACTIVE_LOW
+  digitalWrite(STATUS_LED_PIN, on ? LOW : HIGH);
+#else
+  digitalWrite(STATUS_LED_PIN, on ? HIGH : LOW);
+#endif
+}
+
+static void chirpBuzzer(int freqHz, int durationMs) {
+#if BUZZER_PIN >= 0
+  tone(BUZZER_PIN, freqHz, durationMs);
+  delay(durationMs + 20);
+  noTone(BUZZER_PIN);
+#else
+  (void)freqHz;
+  (void)durationMs;
+#endif
+}
+
+static void signalFeedback(int alertLevel) {
+  if (alertLevel >= 2) {
+    // High alert: rapid triple blink + urgent double beep
+    for (int i = 0; i < 3; i++) {
+      setLED(true);
+      chirpBuzzer(2800, 90);
+      setLED(false);
+      delay(60);
+    }
+  } else if (alertLevel == 1) {
+    // Warn alert: double blink + single chirp
+    for (int i = 0; i < 2; i++) {
+      setLED(true);
+      delay(100);
+      setLED(false);
+      delay(80);
+    }
+    chirpBuzzer(1900, 80);
+  } else {
+    // Clean sync heartbeat: single brief blink
+    setLED(true);
+    delay(60);
+    setLED(false);
+  }
+}
+
 static String formatMac(const uint8_t *mac) {
   char buf[18];
   snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X",
@@ -63,11 +126,116 @@ static String formatMac(const uint8_t *mac) {
   return String(buf);
 }
 
+static String toHex(const std::string &bytes) {
+  static const char hexChars[] = "0123456789ABCDEF";
+  String out;
+  out.reserve(bytes.size() * 2);
+  for (uint8_t b : bytes) {
+    out += hexChars[(b >> 4) & 0x0F];
+    out += hexChars[b & 0x0F];
+  }
+  return out;
+}
+
+static void loadRuntimeConfig() {
+  g_prefs.begin("rayscout", true);
+  g_cfg.ssid   = g_prefs.getString("ssid", ORBIC_WIFI_SSID);
+  g_cfg.pass   = g_prefs.getString("pass", ORBIC_WIFI_PASS);
+  g_cfg.hubUrl = g_prefs.getString("hub_url", ORBIC_HUB_URL);
+  g_cfg.nodeId = g_prefs.getString("node_id", NODE_ID);
+  g_prefs.end();
+}
+
+static void saveRuntimeConfig(const String &ssid, const String &pass, const String &hubUrl, const String &nodeId) {
+  g_prefs.begin("rayscout", false);
+  g_prefs.putString("ssid", ssid);
+  g_prefs.putString("pass", pass);
+  g_prefs.putString("hub_url", hubUrl);
+  g_prefs.putString("node_id", nodeId);
+  g_prefs.end();
+}
+
+// --- Captive Portal Wi-Fi Setup (Zero-Code Configuration from Phone!) ---
+static void runCaptiveSetupPortal() {
+  Serial.println("[Setup] Launching RayScout-Setup captive portal on 192.168.4.1...");
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(SETUP_AP_SSID);
+  delay(200);
+
+  DNSServer dns;
+  dns.start(53, "*", WiFi.softAPIP());
+
+  WebServer web(80);
+  bool saved = false;
+
+  auto sendForm = [&]() {
+    String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                  "<title>RayScout XIAO Setup</title><style>body{font-family:monospace;background:#0b0f14;color:#dce6f2;padding:20px;max-width:460px;margin:auto}"
+                  "input{width:100%;padding:10px;margin:6px 0 14px;background:#121821;color:#fff;border:1px solid #233042;border-radius:6px;box-sizing:border-box}"
+                  "button{width:100%;padding:12px;background:#0c4a6e;color:#fff;border:1px solid #38bdf8;border-radius:6px;font-weight:bold;font-size:15px}</style></head><body>"
+                  "<h2 style='color:#38bdf8'>RayScout XIAO S3 Setup</h2>"
+                  "<p style='color:#8294aa'>Enter your Orbic RC400L 2.4 GHz hotspot Wi-Fi credentials. Saved permanently in NVS flash.</p>"
+                  "<form method='POST' action='/save'>"
+                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + g_cfg.ssid + "' required>"
+                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_cfg.pass + "' required>"
+                  "<label>Orbic Hub Ingest URL</label><input name='hub_url' value='" + g_cfg.hubUrl + "' required>"
+                  "<label>Sensor Node ID</label><input name='node_id' value='" + g_cfg.nodeId + "' required>"
+                  "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
+    web.send(200, "text/html", html);
+  };
+
+  web.on("/", HTTP_GET, sendForm);
+  web.onNotFound(sendForm);
+  web.on("/save", HTTP_POST, [&]() {
+    String s = web.arg("ssid");
+    String p = web.arg("pass");
+    String u = web.arg("hub_url");
+    String n = web.arg("node_id");
+    s.trim(); u.trim(); n.trim();
+    if (!s.isEmpty() && !u.isEmpty()) {
+      saveRuntimeConfig(s, p, u, n.isEmpty() ? String(NODE_ID) : n);
+      web.send(200, "text/html", "<html><body style='font-family:monospace;background:#0b0f14;color:#22c55e;padding:24px'><h2>Saved!</h2><p>Rebooting XIAO to connect to your Orbic hotspot...</p></body></html>");
+      saved = true;
+    } else {
+      web.send(400, "text/plain", "SSID and Hub URL are required.");
+    }
+  });
+
+  web.begin();
+  const uint32_t start = millis();
+  uint32_t lastBlink = 0;
+  bool ledState = false;
+
+  while (!saved && (millis() - start) < SETUP_PORTAL_MS) {
+    dns.processNextRequest();
+    web.handleClient();
+    if (millis() - lastBlink > 400) {
+      ledState = !ledState;
+      setLED(ledState);
+      lastBlink = millis();
+    }
+    delay(10);
+  }
+
+  web.stop();
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  setLED(false);
+
+  if (saved) {
+    delay(800);
+    ESP.restart();
+  }
+}
+
 static void addOrUpdateObs(const SensorObs &item) {
   for (auto &ex : g_batch) {
     if (ex.type == item.type && ex.id == item.id) {
       if (item.rssi > ex.rssi) ex.rssi = item.rssi;
       if (ex.name.isEmpty() && !item.name.isEmpty()) ex.name = item.name;
+      if (ex.trackerTag.isEmpty() && !item.trackerTag.isEmpty()) ex.trackerTag = item.trackerTag;
+      if (ex.ridHex.isEmpty() && !item.ridHex.isEmpty()) ex.ridHex = item.ridHex;
       return;
     }
   }
@@ -76,7 +244,7 @@ static void addOrUpdateObs(const SensorObs &item) {
   }
 }
 
-// --- Phase 1: BLE 5.0 Scanner ---
+// --- Phase 1: BLE 5.0 Scanner (with AirTag Continuity & OpenDroneID 0xFFFA Capture) ---
 class RayScoutBLECallbacks : public NimBLEAdvertisedDeviceCallbacks {
   void onResult(NimBLEAdvertisedDevice *dev) override {
     SensorObs o;
@@ -97,6 +265,13 @@ class RayScoutBLECallbacks : public NimBLEAdvertisedDeviceCallbacks {
         char hexBuf[8];
         snprintf(hexBuf, sizeof(hexBuf), "0x%04X", companyId);
         o.mfgId = String(hexBuf);
+
+        // Zero-Noise Apple FindMy / AirTag Continuity detection:
+        // Company ID 0x004C + Continuity type 0x12 (FindMy) + length 0x19 (25 bytes = separated tracker).
+        // Normal nearby iPhones/MacBooks/AirPods use different Continuity types (0x07, 0x09, 0x10, etc.).
+        if (companyId == 0x004C && md.size() >= 4 && (uint8_t)md[2] == 0x12 && (uint8_t)md[3] == 0x19) {
+          o.trackerTag = "airtag_separated";
+        }
       }
     }
 
@@ -106,7 +281,17 @@ class RayScoutBLECallbacks : public NimBLEAdvertisedDeviceCallbacks {
     }
     int sdCount = dev->getServiceDataCount();
     for (int i = 0; i < sdCount && i < 4; i++) {
-      o.serviceUuids.push_back(String(dev->getServiceDataUUID(i).toString().c_str()));
+      String su = String(dev->getServiceDataUUID(i).toString().c_str());
+      o.serviceUuids.push_back(su);
+      String upperSu = su;
+      upperSu.toUpperCase();
+      // Capture raw ASTM F3411 / OpenDroneID BLE Service Data (UUID 0xFFFA).
+      if (upperSu.indexOf("FFFA") >= 0) {
+        std::string sd = dev->getServiceData(i);
+        if (sd.size() >= 25) {
+          o.ridHex = toHex(sd);
+        }
+      }
     }
 
     addOrUpdateObs(o);
@@ -153,7 +338,6 @@ static void wifiPromiscuousCB(void *buf, wifi_promiscuous_pkt_type_t type) {
     rec.rssi = (int8_t)pkt->rx_ctrl.rssi;
     rec.ch = g_currentWifiCh;
 
-    // Tag 0 (SSID) starts at offset 24 in Probe Request frames
     if (len > 26 && payload[24] == 0) {
       uint8_t ssidLen = payload[25];
       if (ssidLen > 0 && ssidLen <= 32 && (26 + ssidLen) <= len) {
@@ -197,7 +381,6 @@ static void runWiFiSniffPhase() {
   esp_wifi_set_promiscuous(false);
   esp_wifi_set_promiscuous_rx_cb(nullptr);
 
-  // Drain fixed ring buffer into g_batch safely outside the callback.
   for (size_t i = 0; i < g_probeHead; i++) {
     const ProbeRecord &rec = g_probeRing[i];
     SensorObs o;
@@ -223,7 +406,7 @@ static void drainGPS() {
   }
 }
 
-// --- Optional Wio-SX1262 LoRa Support ---
+// --- Optional Wio-SX1262 LoRa Support (Alert Relay + Meshtastic Header Monitor) ---
 #ifdef ENABLE_LORA_SX1262
 static void initLoRa() {
   SPI.begin(LORA_SCK_PIN, LORA_MISO_PIN, LORA_MOSI_PIN, LORA_CS_PIN);
@@ -245,23 +428,40 @@ static void pollLoRaPassiveRx() {
   if (!loraReady || !loraRxFlag) return;
   loraRxFlag = false;
 
-  uint8_t buf[64];
+  uint8_t buf[128];
   size_t len = loraRadio.getPacketLength();
   if (len > sizeof(buf)) len = sizeof(buf);
   int state = loraRadio.readData(buf, len);
   if (state == RADIOLIB_ERR_NONE && len > 0) {
-    char idBuf[24];
-    snprintf(idBuf, sizeof(idBuf), "LORA-%02X%02X%02X%02X",
-             buf[0], len > 1 ? buf[1] : 0, len > 2 ? buf[2] : 0, len > 3 ? buf[3] : 0);
     SensorObs o;
     o.type = "LORA";
-    o.id = String(idBuf);
-    o.name = String("LoRa ") + String(len) + "B SNR:" + String(loraRadio.getSNR(), 1);
-    o.authMode = "[LORA-915]";
     o.channel = 0;
     o.frequency = (int)LORA_FREQ_MHZ;
     o.rssi = (int)loraRadio.getRSSI();
     o.source = "xiao_lora";
+
+    // Standard Meshtastic LoRa header is 16 bytes:
+    // [0..3]=to (LE), [4..7]=from (LE), [8..11]=id (LE), [12]=flags (hopLimit bits 0..2)
+    if (len >= 16) {
+      uint32_t toNode   = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24);
+      uint32_t fromNode = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
+      uint8_t hopLim    = buf[12] & 0x07;
+      char idBuf[24];
+      snprintf(idBuf, sizeof(idBuf), "MESH-!%08lx", (unsigned long)fromNode);
+      o.id = String(idBuf);
+      char metaBuf[64];
+      snprintf(metaBuf, sizeof(metaBuf), "to:!%08lx %uB hop:%u SNR:%.1f",
+               (unsigned long)toNode, (unsigned)len, hopLim, loraRadio.getSNR());
+      o.name = String(metaBuf);
+      o.authMode = "[MESHTASTIC]";
+    } else {
+      char idBuf[24];
+      snprintf(idBuf, sizeof(idBuf), "LORA-%02X%02X%02X%02X",
+               buf[0], len > 1 ? buf[1] : 0, len > 2 ? buf[2] : 0, len > 3 ? buf[3] : 0);
+      o.id = String(idBuf);
+      o.name = String("LoRa ") + String(len) + "B SNR:" + String(loraRadio.getSNR(), 1);
+      o.authMode = "[LORA-915]";
+    }
     addOrUpdateObs(o);
   }
   loraRadio.startReceive();
@@ -283,7 +483,7 @@ static void transmitLoRaAlert(const String &msg) {
 // --- Phase 3: Sync JSON Batch to Orbic RC400L Hub ---
 static void syncWithOrbicHub() {
   WiFi.mode(WIFI_STA);
-  WiFi.begin(ORBIC_WIFI_SSID, ORBIC_WIFI_PASS);
+  WiFi.begin(g_cfg.ssid.c_str(), g_cfg.pass.c_str());
 
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && (millis() - t0) < WIFI_CONNECT_TMO_MS) {
@@ -291,12 +491,19 @@ static void syncWithOrbicHub() {
     delay(150);
   }
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[Sync] Orbic AP unreachable; retrying next cycle");
+    g_syncFailures++;
+    Serial.printf("[Sync] Orbic AP '%s' unreachable (%d/%d)\n",
+                  g_cfg.ssid.c_str(), g_syncFailures, SETUP_FAIL_THRESHOLD);
+    if (g_syncFailures >= SETUP_FAIL_THRESHOLD) {
+      g_syncFailures = 0;
+      runCaptiveSetupPortal();
+    }
     return;
   }
+  g_syncFailures = 0;
 
   JsonDocument doc;
-  doc["node_id"] = NODE_ID;
+  doc["node_id"] = g_cfg.nodeId;
 #ifdef ENABLE_LORA_SX1262
   doc["has_lora"] = loraReady;
 #else
@@ -328,6 +535,8 @@ static void syncWithOrbicHub() {
     obj["rssi"] = o.rssi;
     obj["source"] = o.source;
     if (!o.mfgId.isEmpty()) obj["mfg_id"] = o.mfgId;
+    if (!o.trackerTag.isEmpty()) obj["tracker_tag"] = o.trackerTag;
+    if (!o.ridHex.isEmpty()) obj["rid_hex"] = o.ridHex;
     if (!o.serviceUuids.empty()) {
       JsonArray uuids = obj["service_uuids"].to<JsonArray>();
       for (const auto &u : o.serviceUuids) uuids.add(u);
@@ -338,7 +547,7 @@ static void syncWithOrbicHub() {
   serializeJson(doc, payload);
 
   HTTPClient http;
-  http.begin(ORBIC_HUB_URL);
+  http.begin(g_cfg.hubUrl);
   http.addHeader("Content-Type", "application/json");
   http.setTimeout(4000);
   int code = http.POST(payload);
@@ -349,15 +558,18 @@ static void syncWithOrbicHub() {
     g_batch.clear();
     g_deauthFrames = 0;
 
-#ifdef ENABLE_LORA_SX1262
+    int alertLevel = 0;
     JsonDocument respDoc;
     if (deserializeJson(respDoc, respBody) == DeserializationError::Ok) {
+      alertLevel = respDoc["alert_level"] | 0;
+#ifdef ENABLE_LORA_SX1262
       JsonArray alerts = respDoc["lora_alerts"].as<JsonArray>();
       for (JsonVariant v : alerts) {
         transmitLoRaAlert(v.as<String>());
       }
-    }
 #endif
+    }
+    signalFeedback(alertLevel);
   } else {
     Serial.printf("[Sync] POST failed: HTTP %d\n", code);
   }
@@ -367,8 +579,19 @@ static void syncWithOrbicHub() {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(STATUS_LED_PIN, OUTPUT);
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+  setLED(true);
   delay(800);
-  Serial.printf("\n=== RayScout XIAO Sensor (%s) ===\n", NODE_ID);
+  setLED(false);
+
+  loadRuntimeConfig();
+  Serial.printf("\n=== RayScout XIAO Sensor v0.2 (%s) ===\n", g_cfg.nodeId.c_str());
+
+  // Hold BOOT button during power-on (or leave placeholder Wi-Fi) to launch Setup Portal immediately.
+  if (digitalRead(BOOT_BUTTON_PIN) == LOW || g_cfg.ssid == "Orbic-Speed-4G") {
+    runCaptiveSetupPortal();
+  }
 
   // Initialize optional UART GPS on XIAO free pins (RX=44, TX=43).
   Serial1.begin(GPS_BAUD, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
@@ -384,7 +607,7 @@ void loop() {
   pollLoRaPassiveRx();
 #endif
 
-  // 1) BLE 5.0 scan window
+  // 1) BLE 5.0 scan window (AirTag Continuity + OpenDroneID 0xFFFA + UUIDs)
   runBLEScanPhase();
   drainGPS();
 
@@ -396,6 +619,6 @@ void loop() {
   pollLoRaPassiveRx();
 #endif
 
-  // 3) Sync batch to Orbic RC400L + receive any LoRa relay alerts
+  // 3) Sync batch to Orbic RC400L + receive LoRa relay alerts & LED/buzzer alert level
   syncWithOrbicHub();
 }

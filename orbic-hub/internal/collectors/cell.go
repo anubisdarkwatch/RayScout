@@ -13,15 +13,35 @@ import (
 )
 
 var (
-	// Matches +COPS: 0,0,"Verizon Wireless",7
-	reCOPS = regexp.MustCompile(`\+COPS:\s*\d+,\d+,"([^"]*)"(?:,(\d+))?`)
+	// Matches +COPS: 0,0,"Verizon Wireless",7  or numeric  +COPS: 0,2,"310260",7
+	reCOPS = regexp.MustCompile(`\+COPS:\s*\d+,(\d+),"([^"]*)"(?:,(\d+))?`)
 	// Matches +CEREG: 2,1,"1A2B","01234567",7  or  +CREG: 2,1,"1A2B","0123",2
 	reREG = regexp.MustCompile(`\+CE?REG:\s*\d+,\d+,"([0-9a-fA-F]+)","([0-9a-fA-F]+)"(?:,(\d+))?`)
 	// Matches +CSQ: 22,99
 	reCSQ = regexp.MustCompile(`\+CSQ:\s*(\d+),`)
 	// Matches Quectel/Qualcomm +QENG: "servingcell","NOCONN","LTE","FDD",311,480,1A2B3C4,123,...
 	reQENG = regexp.MustCompile(`\+QENG:\s*"servingcell","[^"]*","([^"]+)","[^"]*",(\d+),(\d+),([0-9a-fA-F]+),(\d+)`)
+	// Matches numeric PLMN (5 or 6 digits)
+	rePLMN = regexp.MustCompile(`^\d{5,6}$`)
 )
+
+// Common US & international carrier name -> numeric PLMN fallback for WiGLE LTE CSV rows
+// when a modem only reports alphanumeric +COPS names.
+var carrierPLMNFallback = map[string][2]int{
+	"t-mobile":        {310, 260},
+	"tmobile":         {310, 260},
+	"verizon":         {311, 480},
+	"verizon wireless":{311, 480},
+	"vzw":             {311, 480},
+	"at&t":            {310, 410},
+	"att":             {310, 410},
+	"dish":            {313, 340},
+	"us cellular":     {311, 580},
+	"firstnet":        {313, 100},
+	"rogers":          {302, 720},
+	"bell":            {302, 610},
+	"telus":           {302, 220},
+}
 
 // Candidate AT ports on Qualcomm MDM9207 / Orbic RC400L Linux.
 // Note: We NEVER touch /dev/diag so EFF Rayhunter has exclusive baseband diag access.
@@ -82,7 +102,11 @@ func (c *CellCollector) resolvePort() string {
 func (c *CellCollector) pollOnce(port string) {
 	resp := sendATBatch(port, []string{
 		"AT+CEREG=2",
+		"AT+COPS=3,0",
 		"AT+COPS?",
+		"AT+COPS=3,2",
+		"AT+COPS?",
+		"AT+COPS=3,0",
 		"AT+CEREG?",
 		"AT+CREG?",
 		"AT+CSQ",
@@ -169,10 +193,30 @@ func ParseATCellResponse(resp string, now time.Time) (model.Observation, bool) {
 		}
 	}
 
-	if m := reCOPS.FindStringSubmatch(resp); m != nil {
-		operator = strings.TrimSpace(m[1])
-		if len(m) > 2 && m[2] != "" {
-			act, _ = strconv.Atoi(m[2])
+	for _, m := range reCOPS.FindAllStringSubmatch(resp, -1) {
+		fmtCode := m[1]
+		val := strings.TrimSpace(m[2])
+		if fmtCode == "2" && rePLMN.MatchString(val) {
+			// Numeric PLMN: first 3 digits = MCC, remaining 2-3 digits = MNC
+			mcc, _ = strconv.Atoi(val[:3])
+			mnc, _ = strconv.Atoi(val[3:])
+		} else if val != "" && !rePLMN.MatchString(val) {
+			operator = val
+		}
+		if len(m) > 3 && m[3] != "" {
+			act, _ = strconv.Atoi(m[3])
+		}
+	}
+
+	// Fallback: map known carrier names to MCC/MNC if modem only returned text name.
+	if mcc == 0 && operator != "" {
+		lowerOp := strings.ToLower(operator)
+		for k, plmn := range carrierPLMNFallback {
+			if strings.Contains(lowerOp, k) {
+				mcc = plmn[0]
+				mnc = plmn[1]
+				break
+			}
 		}
 	}
 
@@ -226,7 +270,7 @@ func ParseATCellResponse(resp string, now time.Time) (model.Observation, bool) {
 		obs.Name = "CELL"
 	}
 
-	// WiGLE cellular ID format: MCCMNC_TAC_CID (or 00000_TAC_CID if numeric PLMN unavailable)
+	// WiGLE cellular ID format: MCCMNC_TAC_CID (e.g. 310260_33534_232)
 	if mcc > 0 {
 		obs.ID = fmt.Sprintf("%d%02d_%d_%d", mcc, mnc, tacVal, cidVal)
 	} else {

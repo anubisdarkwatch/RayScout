@@ -15,6 +15,8 @@ import (
 
 	"rayscout/internal/config"
 	"rayscout/internal/model"
+	"rayscout/internal/oui"
+	"rayscout/internal/store"
 )
 
 // RuleFile matches rules.json format.
@@ -35,6 +37,7 @@ type Rule struct {
 	NameSubstrings []string `json:"name_substrings,omitempty"`
 	VendorIEs      []string `json:"vendor_ies,omitempty"`
 	MfgIDs         []string `json:"mfg_ids,omitempty"`
+	TrackerTags    []string `json:"tracker_tags,omitempty"`
 	ServiceUUIDs   []string `json:"service_uuids,omitempty"`
 	RequireOpen    bool     `json:"require_open,omitempty"`
 	Description    string   `json:"description,omitempty"`
@@ -50,14 +53,16 @@ type coMovingTrack struct {
 }
 
 // Engine holds live observations, alerts, signature rules, co-moving state,
-// cell-tower baseline state, and pending LoRa alert relays.
+// cell-tower baseline state, GPS track breadcrumbs, session store, and LoRa queue.
 type Engine struct {
 	mu            sync.RWMutex
 	cfg           *config.Config
+	sessStore     *store.SessionStore
 	observations  map[string]*model.Observation // key: TYPE|ID
 	alerts        []model.Alert
 	alertCooldown map[string]time.Time
 	loraQueue     []string
+	track         []model.GPSFix
 	rules         RuleFile
 	coMoving      map[string]*coMovingTrack
 	currentCellID string
@@ -76,6 +81,7 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 		alerts:        make([]model.Alert, 0, 128),
 		alertCooldown: make(map[string]time.Time),
 		loraQueue:     make([]string, 0, 32),
+		track:         make([]model.GPSFix, 0, 256),
 		coMoving:      make(map[string]*coMovingTrack),
 		baselineCells: make(map[string]bool),
 		httpClient:    &http.Client{Timeout: 4 * time.Second},
@@ -84,6 +90,81 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 	_ = e.LoadRules(cfg.Snapshot().RulesPath)
 	_ = e.LoadCellBaseline(cfg.Snapshot().CellBaselinePath)
 	return e
+}
+
+// AttachStore connects crash-safe disk persistence and restores any active session.
+func (e *Engine) AttachStore(s *store.SessionStore) int {
+	if s == nil {
+		return 0
+	}
+	e.mu.Lock()
+	e.sessStore = s
+	e.mu.Unlock()
+
+	obsList, alertList, err := s.Load(s.CurrentID())
+	if err != nil {
+		return 0
+	}
+	e.mu.Lock()
+	for i := range obsList {
+		o := obsList[i]
+		if o.Vendor == "" {
+			o.Vendor = oui.Lookup(o.ID)
+		}
+		e.observations[string(o.Type)+"|"+o.ID] = &o
+	}
+	if len(alertList) > 250 {
+		alertList = alertList[:250]
+	}
+	e.alerts = alertList
+	e.mu.Unlock()
+	return len(obsList)
+}
+
+// StartNewSession clears in-memory session data and rolls a fresh disk journal.
+func (e *Engine) StartNewSession() (string, error) {
+	var newID string
+	var err error
+	e.mu.Lock()
+	st := e.sessStore
+	e.observations = make(map[string]*model.Observation)
+	e.alerts = make([]model.Alert, 0, 128)
+	e.alertCooldown = make(map[string]time.Time)
+	e.coMoving = make(map[string]*coMovingTrack)
+	e.track = make([]model.GPSFix, 0, 256)
+	e.mu.Unlock()
+	if st != nil {
+		newID, err = st.StartNew()
+	}
+	return newID, err
+}
+
+// RecordTrackPoint appends a GPS fix to the breadcrumb route if moved >= 15m.
+func (e *Engine) RecordTrackPoint(fix *model.GPSFix) {
+	if fix == nil || !fix.Valid {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.track) > 0 {
+		last := e.track[len(e.track)-1]
+		if haversineMeters(last.Latitude, last.Longitude, fix.Latitude, fix.Longitude) < 15 {
+			return
+		}
+	}
+	e.track = append(e.track, *fix)
+	if len(e.track) > 500 {
+		e.track = e.track[len(e.track)-500:]
+	}
+}
+
+// TrackPoints returns the GPS breadcrumb trail for the Live Map tab.
+func (e *Engine) TrackPoints() []model.GPSFix {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	cp := make([]model.GPSFix, len(e.track))
+	copy(cp, e.track)
+	return cp
 }
 
 // LoadRules loads signature rules from a JSON file.
@@ -183,9 +264,18 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 	if obs.OUI == "" && len(obs.ID) >= 8 && strings.Contains(obs.ID, ":") {
 		obs.OUI = obs.ID[:8]
 	}
+	if obs.Vendor == "" && obs.OUI != "" {
+		obs.Vendor = oui.Lookup(obs.ID)
+	}
+	if obs.RemoteIDHex != "" && obs.RemoteID == nil {
+		obs.RemoteID = DecodeOpenDroneID(obs.RemoteIDHex)
+	}
 	if obs.GPS == nil && gps != nil && gps.Valid {
 		cp := *gps
 		obs.GPS = &cp
+	}
+	if obs.GPS != nil && obs.GPS.Valid {
+		e.RecordTrackPoint(obs.GPS)
 	}
 
 	key := string(obs.Type) + "|" + obs.ID
@@ -222,6 +312,15 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		if obs.ManufacturerID != "" && existing.ManufacturerID == "" {
 			existing.ManufacturerID = obs.ManufacturerID
 		}
+		if obs.TrackerTag != "" {
+			existing.TrackerTag = obs.TrackerTag
+		}
+		if obs.Vendor != "" && existing.Vendor == "" {
+			existing.Vendor = obs.Vendor
+		}
+		if obs.RemoteID != nil {
+			existing.RemoteID = mergeRemoteID(existing.RemoteID, obs.RemoteID)
+		}
 	} else {
 		cp := obs
 		if cp.SeenCount == 0 {
@@ -245,10 +344,17 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		}
 	}
 
-	// Pipeline 3: Modular signature matching (rules.json).
+	// Pipeline 3: Modular signature matching (rules.json) + decoded Remote ID enrichment.
 	e.evaluateSignaturesLocked(obs)
+	if obs.RemoteID != nil && (obs.RemoteID.BasicID != "" || obs.RemoteID.HasLocation || obs.RemoteID.HasOperator) {
+		e.emitDecodedRemoteIDLocked(obs)
+	}
+	st := e.sessStore
 	e.mu.Unlock()
 
+	if st != nil {
+		st.AppendObs(obs)
+	}
 	if e.onNewObs != nil {
 		e.onNewObs(obs)
 	}
@@ -289,24 +395,35 @@ func (e *Engine) IngestCompanionBatch(batch model.CompanionIngestBatch, remoteIP
 		e.Ingest(obs, gps)
 	}
 
-	// Piggyback pending LoRa relay alerts if this XIAO node has the Wio-SX1262 module.
+	// Piggyback pending LoRa relay alerts & current alert level for XIAO LED/buzzer.
 	var loraOut []string
-	if batch.HasLoRa {
-		e.mu.Lock()
-		if len(e.loraQueue) > 0 {
-			maxSend := len(e.loraQueue)
-			if maxSend > 3 {
-				maxSend = 3
+	alertLevel := 0
+	e.mu.Lock()
+	for _, a := range e.alerts {
+		if !a.Acked && time.Since(a.Timestamp) < 2*time.Minute {
+			if a.Severity == model.SeverityHigh {
+				alertLevel = 2
+				break
 			}
-			loraOut = append(loraOut, e.loraQueue[:maxSend]...)
-			e.loraQueue = e.loraQueue[maxSend:]
+			if a.Severity == model.SeverityWarn && alertLevel < 1 {
+				alertLevel = 1
+			}
 		}
-		e.mu.Unlock()
 	}
+	if batch.HasLoRa && len(e.loraQueue) > 0 {
+		maxSend := len(e.loraQueue)
+		if maxSend > 3 {
+			maxSend = 3
+		}
+		loraOut = append(loraOut, e.loraQueue[:maxSend]...)
+		e.loraQueue = e.loraQueue[maxSend:]
+	}
+	e.mu.Unlock()
 
 	return model.CompanionIngestResponse{
 		Status:     "ok",
 		Accepted:   len(batch.Observations),
+		AlertLevel: alertLevel,
 		LoRaAlerts: loraOut,
 	}
 }
@@ -517,6 +634,12 @@ func matchesRule(rule Rule, obs model.Observation) bool {
 			matched = true
 		}
 	}
+	if len(rule.TrackerTags) > 0 {
+		hasCondition = true
+		if obs.TrackerTag != "" && containsFold(rule.TrackerTags, obs.TrackerTag) {
+			matched = true
+		}
+	}
 	if len(rule.NameSubstrings) > 0 {
 		hasCondition = true
 		lowerName := strings.ToLower(obs.Name)
@@ -553,6 +676,9 @@ func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Du
 	e.alerts = append([]model.Alert{a}, e.alerts...)
 	if len(e.alerts) > 250 {
 		e.alerts = e.alerts[:250]
+	}
+	if e.sessStore != nil {
+		go e.sessStore.AppendAlert(a)
 	}
 
 	ntfyURL := e.cfg.Snapshot().NtfyURL
@@ -711,6 +837,58 @@ func mergeUnique(dst, src []string) []string {
 			seen[u] = true
 			dst = append(dst, s)
 		}
+	}
+	return dst
+}
+
+func (e *Engine) emitDecodedRemoteIDLocked(obs model.Observation) {
+	r := obs.RemoteID
+	var parts []string
+	if r.BasicID != "" {
+		parts = append(parts, fmt.Sprintf("UAS ID: %s (%s)", r.BasicID, r.IDType))
+	}
+	if r.HasLocation {
+		parts = append(parts, fmt.Sprintf("Drone: %.5f, %.5f (Alt %.0fm, %.1f m/s)", r.DroneLat, r.DroneLon, r.DroneAltM, r.SpeedMS))
+	}
+	if r.HasOperator {
+		parts = append(parts, fmt.Sprintf("Operator: %.5f, %.5f", r.OperatorLat, r.OperatorLon))
+	}
+	if len(parts) == 0 {
+		return
+	}
+	e.addAlertLocked(model.Alert{
+		ID:        fmt.Sprintf("odid-%d", obs.LastSeen.UnixNano()),
+		Timestamp: obs.LastSeen,
+		Severity:  model.SeverityWarn,
+		Category:  "remote_id",
+		Title:     "Decoded Drone Remote ID Telemetry",
+		Detail:    strings.Join(parts, " | "),
+		DeviceID:  obs.ID,
+		GPS:       obs.GPS,
+	}, "odid|"+obs.ID, 2*time.Minute)
+}
+
+func mergeRemoteID(dst, src *model.RemoteIDInfo) *model.RemoteIDInfo {
+	if dst == nil {
+		cp := *src
+		return &cp
+	}
+	if src.BasicID != "" {
+		dst.BasicID = src.BasicID
+		dst.IDType = src.IDType
+	}
+	if src.HasLocation {
+		dst.DroneLat = src.DroneLat
+		dst.DroneLon = src.DroneLon
+		dst.DroneAltM = src.DroneAltM
+		dst.SpeedMS = src.SpeedMS
+		dst.HeadingDeg = src.HeadingDeg
+		dst.HasLocation = true
+	}
+	if src.HasOperator {
+		dst.OperatorLat = src.OperatorLat
+		dst.OperatorLon = src.OperatorLon
+		dst.HasOperator = true
 	}
 	return dst
 }

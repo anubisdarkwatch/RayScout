@@ -4,8 +4,7 @@
 #include "secrets.h"
 #endif
 
-// --- Orbic RC400L Hotspot Connection ---
-// Set these to your Orbic hotspot Wi-Fi SSID and passphrase.
+// --- Orbic RC400L Hotspot Defaults (overridable via NVS Captive Portal!) ---
 #ifndef ORBIC_WIFI_SSID
 #define ORBIC_WIFI_SSID "Orbic-Speed-4G"
 #endif
@@ -21,6 +20,19 @@
 #ifndef NODE_ID
 #define NODE_ID "xiao-s3-sensor"
 #endif
+
+// --- Captive Portal Setup AP (launches automatically if Orbic AP unreachable) ---
+#define SETUP_AP_SSID         "RayScout-Setup"
+#define SETUP_PORTAL_MS       180000  // 3 minutes before retrying Orbic AP
+#define SETUP_FAIL_THRESHOLD  3       // Failed sync cycles before opening Setup AP
+#define BOOT_BUTTON_PIN       0
+
+// --- Onboard LED & Optional Piezo Buzzer ---
+// Seeed XIAO ESP32-S3 built-in orange user LED is GPIO21 (active LOW).
+#define STATUS_LED_PIN        21
+#define STATUS_LED_ACTIVE_LOW 1
+// Optional passive/active piezo buzzer on D0 (GPIO1). Set to -1 to disable.
+#define BUZZER_PIN            1
 
 // --- Scan Timing (Time-sliced for 2.4 GHz BLE + Wi-Fi coexistence) ---
 #define BLE_SCAN_SECONDS      4

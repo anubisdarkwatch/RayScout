@@ -28,31 +28,50 @@ type GPSFix struct {
 	Valid     bool      `json:"valid"`
 }
 
+// RemoteIDInfo holds decoded ASTM F3411 / OpenDroneID telemetry from Wi-Fi or BLE.
+type RemoteIDInfo struct {
+	BasicID     string  `json:"basic_id,omitempty"`
+	IDType      string  `json:"id_type,omitempty"`
+	DroneLat    float64 `json:"drone_lat,omitempty"`
+	DroneLon    float64 `json:"drone_lon,omitempty"`
+	DroneAltM   float64 `json:"drone_alt_m,omitempty"`
+	SpeedMS     float64 `json:"speed_ms,omitempty"`
+	HeadingDeg  float64 `json:"heading_deg,omitempty"`
+	OperatorLat float64 `json:"operator_lat,omitempty"`
+	OperatorLon float64 `json:"operator_lon,omitempty"`
+	HasLocation bool    `json:"has_location,omitempty"`
+	HasOperator bool    `json:"has_operator,omitempty"`
+}
+
 // Observation is a normalized wireless sighting from Orbic or XIAO ESP32-S3.
 type Observation struct {
-	Type           RadioType `json:"type"`
-	ID             string    `json:"id"`                       // BSSID, BLE MAC, Cell key (MCC_MNC_TAC_CID), or LoRa node/packet ID
-	Name           string    `json:"name"`                     // SSID, BLE device name, or carrier/operator name
-	AuthMode       string    `json:"auth_mode"`                // WiGLE AuthMode e.g. [WPA2-PSK-CCMP][ESS], [BLE], LTE
-	Channel        int       `json:"channel"`                  // Wi-Fi/BLE channel or 0 for cellular
-	Frequency      int       `json:"frequency"`                // MHz (e.g. 2437, 5180, 2402, 915)
-	RSSI           int       `json:"rssi"`                     // dBm
-	OUI            string    `json:"oui,omitempty"`            // First 3 octets uppercase e.g. "AA:BB:CC"
-	VendorIEs      []string  `json:"vendor_ies,omitempty"`     // Hex OUI tags seen in beacon vendor IEs e.g. "FA:0B:BC"
-	ManufacturerID string    `json:"mfg_id,omitempty"`         // BLE company ID hex e.g. "0x004C"
-	ServiceUUIDs   []string  `json:"service_uuids,omitempty"`  // BLE GATT service UUIDs
-	CellMCC        int       `json:"cell_mcc,omitempty"`
-	CellMNC        int       `json:"cell_mnc,omitempty"`
-	CellTAC        int       `json:"cell_tac,omitempty"`
-	CellCID        int       `json:"cell_cid,omitempty"`
-	CellPCI        int       `json:"cell_pci,omitempty"`
-	NeighborCount  int       `json:"neighbor_count,omitempty"`
-	FirstSeen      time.Time `json:"first_seen"`
-	LastSeen       time.Time `json:"last_seen"`
-	SeenCount      int       `json:"seen_count"`
-	BestRSSI       int       `json:"best_rssi"`
-	GPS            *GPSFix   `json:"gps,omitempty"`
-	Source         string    `json:"source"` // "orbic_wifi", "orbic_cell", "xiao_ble", "xiao_probe", "xiao_lora"
+	Type           RadioType     `json:"type"`
+	ID             string        `json:"id"`                       // BSSID, BLE MAC, Cell key (MCCMNC_TAC_CID), or LoRa ID
+	Name           string        `json:"name"`                     // SSID, BLE device name, or carrier/operator name
+	AuthMode       string        `json:"auth_mode"`                // WiGLE AuthMode e.g. [WPA2-PSK-CCMP][ESS], [BLE], LTE
+	Channel        int           `json:"channel"`                  // Wi-Fi/BLE channel or 0 for cellular
+	Frequency      int           `json:"frequency"`                // MHz (e.g. 2437, 5180, 2402, 906)
+	RSSI           int           `json:"rssi"`                     // dBm
+	OUI            string        `json:"oui,omitempty"`            // First 3 octets uppercase e.g. "AA:BB:CC"
+	Vendor         string        `json:"vendor,omitempty"`         // Offline OUI vendor resolution
+	VendorIEs      []string      `json:"vendor_ies,omitempty"`     // Hex OUI tags seen in beacon vendor IEs e.g. "FA:0B:BC"
+	RemoteIDHex    string        `json:"rid_hex,omitempty"`        // Raw ASTM F3411 hex bytes (Wi-Fi FA:0B:BC or BLE 0xFFFA)
+	RemoteID       *RemoteIDInfo `json:"remote_id,omitempty"`      // Decoded OpenDroneID telemetry
+	ManufacturerID string        `json:"mfg_id,omitempty"`         // BLE company ID hex e.g. "0x004C"
+	TrackerTag     string        `json:"tracker_tag,omitempty"`    // Verified BLE tracker tag: "airtag_separated", "findmy", "tile", "smarttag"
+	ServiceUUIDs   []string      `json:"service_uuids,omitempty"`  // BLE GATT service UUIDs
+	CellMCC        int           `json:"cell_mcc,omitempty"`
+	CellMNC        int           `json:"cell_mnc,omitempty"`
+	CellTAC        int           `json:"cell_tac,omitempty"`
+	CellCID        int           `json:"cell_cid,omitempty"`
+	CellPCI        int           `json:"cell_pci,omitempty"`
+	NeighborCount  int           `json:"neighbor_count,omitempty"`
+	FirstSeen      time.Time     `json:"first_seen"`
+	LastSeen       time.Time     `json:"last_seen"`
+	SeenCount      int           `json:"seen_count"`
+	BestRSSI       int           `json:"best_rssi"`
+	GPS            *GPSFix       `json:"gps,omitempty"`
+	Source         string        `json:"source"` // "orbic_wifi", "orbic_cell", "xiao_ble", "xiao_probe", "xiao_lora"
 }
 
 // Severity classifies detection alert priority.
@@ -69,13 +88,22 @@ type Alert struct {
 	ID          string    `json:"id"`
 	Timestamp   time.Time `json:"timestamp"`
 	Severity    Severity  `json:"severity"`
-	Category    string    `json:"category"` // co_moving, cell_anomaly, signature, remote_id, deauth, rayhunter
+	Category    string    `json:"category"` // co_moving, cell_anomaly, signature, remote_id, deauth, rayhunter, tracker
 	Title       string    `json:"title"`
 	Detail      string    `json:"detail"`
 	DeviceID    string    `json:"device_id,omitempty"`
 	GPS         *GPSFix   `json:"gps,omitempty"`
 	Acked       bool      `json:"acked"`
 	RelayedLoRa bool      `json:"relayed_lora"`
+}
+
+// SessionInfo summarizes a persisted wardriving session on disk.
+type SessionInfo struct {
+	ID        string    `json:"id"`
+	StartedAt time.Time `json:"started_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	SizeBytes int64     `json:"size_bytes"`
+	Active    bool      `json:"active"`
 }
 
 // CompanionIngestBatch is posted by the XIAO ESP32-S3 (+ optional Wio-SX1262).
@@ -91,20 +119,21 @@ type CompanionIngestBatch struct {
 
 // CompanionStatus tracks the health of connected XIAO companion node(s).
 type CompanionStatus struct {
-	Connected       bool      `json:"connected"`
-	NodeID          string    `json:"node_id"`
-	HasLoRa         bool      `json:"has_lora"`
-	HasGPS          bool      `json:"has_gps"`
-	LastSeen        time.Time `json:"last_seen"`
-	TotalBatches    int64     `json:"total_batches"`
-	TotalDeauths    int64     `json:"total_deauths"`
-	LastRemoteIP    string    `json:"last_remote_ip"`
+	Connected    bool      `json:"connected"`
+	NodeID       string    `json:"node_id"`
+	HasLoRa      bool      `json:"has_lora"`
+	HasGPS       bool      `json:"has_gps"`
+	LastSeen     time.Time `json:"last_seen"`
+	TotalBatches int64     `json:"total_batches"`
+	TotalDeauths int64     `json:"total_deauths"`
+	LastRemoteIP string    `json:"last_remote_ip"`
 }
 
-// CompanionIngestResponse returns pending high-priority LoRa relay messages to Wio-SX1262.
+// CompanionIngestResponse returns pending high-priority LoRa relay messages and alert level to XIAO.
 type CompanionIngestResponse struct {
 	Status     string   `json:"status"`
 	Accepted   int      `json:"accepted"`
+	AlertLevel int      `json:"alert_level"` // 0=normal, 1=warn, 2=high (drives XIAO LED/buzzer!)
 	LoRaAlerts []string `json:"lora_alerts,omitempty"`
 }
 

@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "description": "Modular passive RF signature rules for RayScout (editable in Web UI)",
+  "version": "1.1",
+  "description": "Modular passive RF signature rules for RayScout (editable live in Web UI)",
   "rules": [
     {
       "id": "astm-remote-id-wifi",
@@ -21,19 +21,18 @@
       "description": "FAA / ASTM F3411 Drone Remote ID broadcast over BLE Service Data (0xFFFA)."
     },
     {
-      "id": "ble-tracker-findmy",
-      "name": "Apple FindMy / AirTag Advertisement",
-      "category": "signature",
-      "severity": "info",
+      "id": "ble-airtag-separated",
+      "name": "Apple AirTag / FindMy Tracker (Separated)",
+      "category": "tracker",
+      "severity": "warn",
       "radio_types": ["BLE"],
-      "mfg_ids": ["0x004C"],
-      "name_substrings": ["AirTag", "FindMy"],
-      "description": "Apple FindMy accessory advertisement (pair with Co-Moving tracker to spot persistent following)."
+      "tracker_tags": ["airtag_separated"],
+      "description": "Verified Apple FindMy Continuity 0x12/0x19 separated tracker payload (filters out normal iPhones/Macs)."
     },
     {
       "id": "ble-tracker-tile",
       "name": "Tile BLE Tracker",
-      "category": "signature",
+      "category": "tracker",
       "severity": "info",
       "radio_types": ["BLE"],
       "service_uuids": ["FEED", "FEEC"],
@@ -42,7 +41,7 @@
     {
       "id": "ble-tracker-smarttag",
       "name": "Samsung SmartTag BLE Tracker",
-      "category": "signature",
+      "category": "tracker",
       "severity": "info",
       "radio_types": ["BLE"],
       "service_uuids": ["FD5A"],

@@ -18,30 +18,33 @@ import (
 	"rayscout/internal/detect"
 	"rayscout/internal/export"
 	"rayscout/internal/model"
+	"rayscout/internal/store"
 )
 
 //go:embed web/index.html
 var webFS embed.FS
 
 // Server exposes the RayScout Web UI, Companion S3 ingest API, Phone GPS bridge,
-// and WiGLE/WDGWars/GeoJSON exporters.
+// session store endpoints, map radar data, and WiGLE/WDGWars/Wardrift exporters.
 type Server struct {
-	cfg        *config.Config
-	cfgPath    string
-	engine     *detect.Engine
-	gps        *collectors.GPSManager
-	rayhunter  *collectors.RayhunterBridge
-	demoMode   bool
-	startedAt  time.Time
+	cfg       *config.Config
+	cfgPath   string
+	engine    *detect.Engine
+	gps       *collectors.GPSManager
+	rayhunter *collectors.RayhunterBridge
+	sessions  *store.SessionStore
+	demoMode  bool
+	startedAt time.Time
 }
 
-func New(cfg *config.Config, cfgPath string, engine *detect.Engine, gps *collectors.GPSManager, rh *collectors.RayhunterBridge, demoMode bool) *Server {
+func New(cfg *config.Config, cfgPath string, engine *detect.Engine, gps *collectors.GPSManager, rh *collectors.RayhunterBridge, sess *store.SessionStore, demoMode bool) *Server {
 	return &Server{
 		cfg:       cfg,
 		cfgPath:   cfgPath,
 		engine:    engine,
 		gps:       gps,
 		rayhunter: rh,
+		sessions:  sess,
 		demoMode:  demoMode,
 		startedAt: time.Now().UTC(),
 	}
@@ -57,6 +60,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/whitelist", s.handleWhitelist)
 	mux.HandleFunc("/api/v1/gps", s.handleGPS)
 	mux.HandleFunc("/api/v1/ingest", s.handleIngest)
+	mux.HandleFunc("/api/v1/map", s.handleMapData)
+	mux.HandleFunc("/api/v1/sessions", s.handleSessions)
+	mux.HandleFunc("/api/v1/sessions/new", s.handleNewSession)
+	mux.HandleFunc("/api/v1/sessions/export", s.handleExportSession)
 	mux.HandleFunc("/api/v1/export/wigle.csv", s.handleExportWiGLE)
 	mux.HandleFunc("/api/v1/export/session.geojson", s.handleExportGeoJSON)
 	mux.HandleFunc("/api/v1/upload/wigle", s.handleUploadWiGLE)
@@ -93,10 +100,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "0.1.0",
+		"version":      "0.2.0",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
+		"session_id":   s.sessions.CurrentID(),
 		"stats":        s.engine.Stats(),
 		"gps":          s.gps.Current(),
 		"companion":    s.engine.CompanionStatus(),
@@ -218,6 +226,74 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := s.engine.IngestCompanionBatch(batch, host, s.gps.Current())
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleMapData(w http.ResponseWriter, r *http.Request) {
+	allObs := s.engine.Observations("", 400)
+	var nodes []model.Observation
+	var drones []model.Observation
+	for _, o := range allObs {
+		if o.RemoteID != nil && (o.RemoteID.HasLocation || o.RemoteID.HasOperator) {
+			drones = append(drones, o)
+		}
+		if o.GPS != nil && o.GPS.Valid {
+			nodes = append(nodes, o)
+		}
+	}
+	var geoAlerts []model.Alert
+	for _, a := range s.engine.Alerts() {
+		if a.GPS != nil && a.GPS.Valid {
+			geoAlerts = append(geoAlerts, a)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"gps":    s.gps.Current(),
+		"track":  s.engine.TrackPoints(),
+		"nodes":  nodes,
+		"drones": drones,
+		"alerts": geoAlerts,
+	})
+}
+
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.sessions.List())
+}
+
+func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	id, err := s.engine.StartNewSession()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "session_id": id})
+}
+
+func (s *Server) handleExportSession(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" || s.sessions == nil {
+		http.Error(w, "session id required", http.StatusBadRequest)
+		return
+	}
+	obs, _, err := s.sessions.Load(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	snap := s.cfg.Snapshot()
+	data, rows, err := export.BuildWiGLECSV(obs, snap.DeviceName)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	filename := id + "_wigle.csv"
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("X-RayScout-Rows", strconv.Itoa(rows))
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleExportWiGLE(w http.ResponseWriter, r *http.Request) {
