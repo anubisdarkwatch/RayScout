@@ -542,7 +542,7 @@ function getTileImage(z, tx, ty) {
   const key = `${z}/${tx}/${ty}`;
   if (tileCache.has(key)) return tileCache.get(key);
   const img = new Image();
-  img.crossOrigin = 'anonymous';
+  img.referrerPolicy = 'no-referrer';
   const entry = { img, loaded: false, failed: false };
   img.onload = () => {
     entry.loaded = true;
@@ -551,8 +551,7 @@ function getTileImage(z, tx, ty) {
     }
   };
   img.onerror = () => { entry.failed = true; };
-  const sub = ['a', 'b', 'c'][(tx + ty) % 3];
-  img.src = `https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${tx}/${ty}.png`;
+  img.src = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
   tileCache.set(key, entry);
   if (tileCache.size > 160) {
     const firstKey = tileCache.keys().next().value;
@@ -696,7 +695,7 @@ function drawStreetMap(ctx, W, H, d) {
   for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-  // Draw Dark Street Map tiles (CartoDB Dark Matter) when online
+  // Draw free OpenStreetMap street tiles rendered in dark mode (zero API key needed)
   const maxTile = Math.pow(2, mapZoom);
   const startTx = Math.floor(originWx / 256);
   const endTx   = Math.floor((originWx + W) / 256);
@@ -704,6 +703,8 @@ function drawStreetMap(ctx, W, H, d) {
   const endTy   = Math.floor((originWy + H) / 256);
   let tilesLoaded = 0;
 
+  ctx.save();
+  ctx.filter = 'invert(92%) hue-rotate(180deg) brightness(86%) contrast(92%) saturate(75%)';
   for (let tx = startTx; tx <= endTx; tx++) {
     for (let ty = startTy; ty <= endTy; ty++) {
       if (ty < 0 || ty >= maxTile) continue;
@@ -715,6 +716,7 @@ function drawStreetMap(ctx, W, H, d) {
       }
     }
   }
+  ctx.restore();
 
   const proj = (lat, lon) => {
     const [wx, wy] = latLonToWorldPx(lat, lon, mapZoom);
