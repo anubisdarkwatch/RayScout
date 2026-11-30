@@ -21,7 +21,7 @@ import (
 	"rayscout/internal/store"
 )
 
-//go:embed web/index.html
+//go:embed web/*
 var webFS embed.FS
 
 // Server exposes the RayScout Web UI, Companion S3 ingest API, Phone GPS bridge,
@@ -53,6 +53,7 @@ func New(cfg *config.Config, cfgPath string, engine *detect.Engine, gps *collect
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/logo.jpg", s.handleLogo)
 	mux.HandleFunc("/api/v1/status", s.handleStatus)
 	mux.HandleFunc("/api/v1/observations", s.handleObservations)
 	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)
@@ -85,6 +86,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
+	data, err := webFS.ReadFile("web/logo.jpg")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = w.Write(data)
 }
 
