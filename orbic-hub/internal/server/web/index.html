@@ -204,8 +204,16 @@
 <section id="tab-map" class="section">
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-      <div class="label">Offline Tactical GPS Breadcrumb Map &amp; RF Radar (100% offline — zero external map tiles needed)</div>
-      <div style="font-size:0.76rem;color:var(--muted)" id="mapStats">Waiting for GPS-tagged points...</div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <button class="active" id="btnModeMap" onclick="setMapMode('map')">Street Map</button>
+        <button id="btnModeRadar" onclick="setMapMode('radar')">RF Signal Radar (RSSI)</button>
+        <span id="zoomControls" style="display:inline-flex;align-items:center;gap:4px;margin-left:6px">
+          <button onclick="zoomMap(-1)">−</button>
+          <span style="font-size:0.78rem;color:var(--muted);padding:0 4px" id="txtZoom">Z16</span>
+          <button onclick="zoomMap(1)">+</button>
+        </span>
+      </div>
+      <div style="font-size:0.76rem;color:var(--muted)" id="mapStats">Loading map...</div>
     </div>
     <canvas id="radarCanvas"></canvas>
     <div class="legend">
@@ -319,8 +327,27 @@
 let currentFilter = '';
 let activeTab = 'spectrum';
 let gpsWatchId = null;
+let mapMode = 'map'; // 'map' (Dark Street Tiles + offline fallback) | 'radar' (RSSI Scope)
+let mapZoom = 16;
+let lastMapData = null;
+let lastObsList = [];
+const tileCache = new Map();
 
 document.getElementById('btnOpenRH').href = `http://${window.location.hostname}:8080`;
+
+function setMapMode(mode) {
+  mapMode = mode;
+  document.getElementById('btnModeMap').className = mode === 'map' ? 'active' : '';
+  document.getElementById('btnModeRadar').className = mode === 'radar' ? 'active' : '';
+  document.getElementById('zoomControls').style.display = mode === 'map' ? 'inline-flex' : 'none';
+  refreshMap();
+}
+
+function zoomMap(delta) {
+  mapZoom = Math.max(10, Math.min(18, mapZoom + delta));
+  document.getElementById('txtZoom').textContent = 'Z' + mapZoom;
+  if (lastMapData) drawMapOrRadar(lastMapData, lastObsList);
+}
 
 function showTab(name, btn) {
   activeTab = name;
@@ -484,13 +511,57 @@ async function refreshObs() {
 
 async function refreshMap() {
   try {
-    const r = await fetch('/api/v1/map');
-    const d = await r.json();
-    drawRadarMap(d);
+    const [rMap, rObs] = await Promise.all([
+      fetch('/api/v1/map'),
+      fetch('/api/v1/observations?limit=150')
+    ]);
+    lastMapData = await rMap.json();
+    lastObsList = await rObs.json();
+    drawMapOrRadar(lastMapData, lastObsList);
   } catch (e) {}
 }
 
-function drawRadarMap(d) {
+function hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0);
+}
+
+function latLonToWorldPx(lat, lon, z) {
+  const sinLat = Math.sin(lat * Math.PI / 180);
+  const scale = 256 * Math.pow(2, z);
+  const x = ((lon + 180) / 360) * scale;
+  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+  return [x, y];
+}
+
+function getTileImage(z, tx, ty) {
+  const key = `${z}/${tx}/${ty}`;
+  if (tileCache.has(key)) return tileCache.get(key);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const entry = { img, loaded: false, failed: false };
+  img.onload = () => {
+    entry.loaded = true;
+    if (activeTab === 'map' && mapMode === 'map' && lastMapData) {
+      drawMapOrRadar(lastMapData, lastObsList);
+    }
+  };
+  img.onerror = () => { entry.failed = true; };
+  const sub = ['a', 'b', 'c'][(tx + ty) % 3];
+  img.src = `https://${sub}.basemaps.cartocdn.com/dark_all/${z}/${tx}/${ty}.png`;
+  tileCache.set(key, entry);
+  if (tileCache.size > 160) {
+    const firstKey = tileCache.keys().next().value;
+    tileCache.delete(firstKey);
+  }
+  return entry;
+}
+
+function drawMapOrRadar(d, obsList) {
   const canvas = document.getElementById('radarCanvas');
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -501,55 +572,159 @@ function drawRadarMap(d) {
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
 
-  // Dark grid background
+  if (mapMode === 'radar') {
+    drawRSSIRadar(ctx, W, H, obsList || []);
+  } else {
+    drawStreetMap(ctx, W, H, d || {});
+  }
+}
+
+function drawRSSIRadar(ctx, W, H, obsList) {
   ctx.fillStyle = '#080c11';
   ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#14202e';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  const cx = W / 2, cy = H / 2;
+  const maxR = Math.min(W, H) * 0.44;
 
-  const pts = [];
-  if (d.gps && d.gps.valid) pts.push([d.gps.lat, d.gps.lon]);
-  (d.track || []).forEach(p => pts.push([p.lat, p.lon]));
-  (d.nodes || []).forEach(n => { if (n.gps && n.gps.valid) pts.push([n.gps.lat, n.gps.lon]); });
-  (d.drones || []).forEach(dr => {
-    if (dr.remote_id && dr.remote_id.has_location) pts.push([dr.remote_id.drone_lat, dr.remote_id.drone_lon]);
-    if (dr.remote_id && dr.remote_id.has_operator) pts.push([dr.remote_id.operator_lat, dr.remote_id.operator_lon]);
+  // Concentric RSSI range rings (-40, -60, -80, -95 dBm)
+  const rings = [
+    { frac: 0.25, label: '-45 dBm' },
+    { frac: 0.50, label: '-65 dBm' },
+    { frac: 0.75, label: '-80 dBm' },
+    { frac: 1.00, label: '-95 dBm' }
+  ];
+  ctx.strokeStyle = '#182b3d';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = '#536c84';
+  ctx.textAlign = 'left';
+  rings.forEach(rg => {
+    const r = maxR * rg.frac;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillText(rg.label, cx + 4, cy - r + 12);
   });
 
-  if (!pts.length) {
-    // Draw standby concentric radar rings when no GPS fix yet
-    const cx = W / 2, cy = H / 2;
-    ctx.strokeStyle = '#1c3044';
-    [55, 110, 165].forEach(rad => { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke(); });
+  // Crosshairs
+  ctx.beginPath();
+  ctx.moveTo(cx - maxR, cy); ctx.lineTo(cx + maxR, cy);
+  ctx.moveTo(cx, cy - maxR); ctx.lineTo(cx, cy + maxR);
+  ctx.stroke();
+
+  // Subtle radar sector sweep
+  const angle = ((Date.now() / 35) % 360) * Math.PI / 180;
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR);
+  grad.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, maxR, angle - 0.35, angle);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sort by strongest RSSI so top signals get clean labels
+  const sorted = [...obsList].sort((a, b) => (b.rssi || -100) - (a.rssi || -100));
+  let labeled = 0;
+
+  sorted.forEach(o => {
+    const rssi = Math.max(-100, Math.min(-30, o.rssi || -90));
+    const norm = (rssi - (-30)) / (-100 - (-30)); // 0 near center (-30), 1 outer (-100)
+    const dist = Math.max(12, norm * maxR);
+    const theta = ((hashStr(o.id || o.name || 'x') % 3600) / 3600) * Math.PI * 2;
+    const x = cx + Math.cos(theta) * dist;
+    const y = cy + Math.sin(theta) * dist;
+
+    let col = '#7dd3fc', rad = 3.5;
+    if (o.type === 'BLE') { col = '#c084fc'; rad = 3.5; }
+    else if (o.type === 'LTE' || o.type === 'GSM' || o.type === 'NR') { col = '#22c55e'; rad = 5.5; }
+    else if (o.type === 'LORA') { col = '#a5b4fc'; rad = 5.5; }
+    else if (o.type === 'WIFI_PROBE') { col = '#fcd34d'; rad = 3; }
+    if (o.remote_id || (o.vendor_ies && o.vendor_ies.includes('FA:0B:BC'))) { col = '#fb923c'; rad = 6; }
+
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+
+    if (labeled < 10) {
+      const lbl = (o.name && o.name !== '<hidden>') ? o.name : (o.vendor || o.id.slice(-8));
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '10px monospace';
+      ctx.textAlign = x >= cx ? 'left' : 'right';
+      ctx.fillText(`${lbl.slice(0, 16)} (${o.rssi})`, x + (x >= cx ? 7 : -7), y + 3);
+      labeled++;
+    }
+  });
+
+  // Orbic center dot
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2); ctx.fill();
+
+  document.getElementById('mapStats').textContent =
+    `RF Signal Radar • Plotting ${obsList.length} live signals by RSSI strength (100% offline)`;
+}
+
+function drawStreetMap(ctx, W, H, d) {
+  ctx.fillStyle = '#080c11';
+  ctx.fillRect(0, 0, W, H);
+
+  // Determine map center (live GPS > last track point > first GPS node)
+  let cLat = null, cLon = null;
+  if (d.gps && d.gps.valid) { cLat = d.gps.lat; cLon = d.gps.lon; }
+  else if (d.track && d.track.length) { const last = d.track[d.track.length - 1]; cLat = last.lat; cLon = last.lon; }
+  else if (d.nodes && d.nodes.length && d.nodes[0].gps) { cLat = d.nodes[0].gps.lat; cLon = d.nodes[0].gps.lon; }
+
+  if (cLat === null || cLon === null) {
+    ctx.strokeStyle = '#14202e';
+    for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
     ctx.fillStyle = '#8294aa';
     ctx.font = '13px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('NO GPS FIX YET — Stream ShareGPS/GPS2IP to 192.168.1.1:10110', cx, cy - 6);
-    ctx.fillText('or wire a UART GPS to XIAO GPIO43/44', cx, cy + 16);
+    ctx.fillText('NO GPS FIX YET — Stream ShareGPS/GPS2IP to 192.168.1.1:10110', W / 2, H / 2 - 8);
+    ctx.fillText('Tip: Switch to "RF Signal Radar (RSSI)" above to visualize signals without GPS', W / 2, H / 2 + 14);
     document.getElementById('mapStats').textContent = '0 GPS points';
     return;
   }
 
-  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-  pts.forEach(([la, lo]) => {
-    if (la < minLat) minLat = la; if (la > maxLat) maxLat = la;
-    if (lo < minLon) minLon = lo; if (lo > maxLon) maxLon = lo;
-  });
-  const padLat = Math.max(0.0015, (maxLat - minLat) * 0.18);
-  const padLon = Math.max(0.0015, (maxLon - minLon) * 0.18);
-  minLat -= padLat; maxLat += padLat; minLon -= padLon; maxLon += padLon;
+  const [centerWx, centerWy] = latLonToWorldPx(cLat, cLon, mapZoom);
+  const originWx = centerWx - W / 2;
+  const originWy = centerWy - H / 2;
 
-  const proj = (lat, lon) => [
-    24 + ((lon - minLon) / (maxLon - minLon)) * (W - 48),
-    H - 24 - ((lat - minLat) / (maxLat - minLat)) * (H - 48)
-  ];
+  // Draw fallback subtle dark grid first
+  ctx.strokeStyle = '#121e2b';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // Draw Dark Street Map tiles (CartoDB Dark Matter) when online
+  const maxTile = Math.pow(2, mapZoom);
+  const startTx = Math.floor(originWx / 256);
+  const endTx   = Math.floor((originWx + W) / 256);
+  const startTy = Math.floor(originWy / 256);
+  const endTy   = Math.floor((originWy + H) / 256);
+  let tilesLoaded = 0;
+
+  for (let tx = startTx; tx <= endTx; tx++) {
+    for (let ty = startTy; ty <= endTy; ty++) {
+      if (ty < 0 || ty >= maxTile) continue;
+      const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
+      const tile = getTileImage(mapZoom, wrapTx, ty);
+      if (tile.loaded) {
+        tilesLoaded++;
+        ctx.drawImage(tile.img, Math.round(tx * 256 - originWx), Math.round(ty * 256 - originWy), 256, 256);
+      }
+    }
+  }
+
+  const proj = (lat, lon) => {
+    const [wx, wy] = latLonToWorldPx(lat, lon, mapZoom);
+    return [wx - originWx, wy - originWy];
+  };
 
   // Draw GPS breadcrumb route
   if (d.track && d.track.length > 1) {
     ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     d.track.forEach((p, idx) => {
       const [x, y] = proj(p.lat, p.lon);
@@ -558,13 +733,22 @@ function drawRadarMap(d) {
     ctx.stroke();
   }
 
-  // Draw GPS-tagged RF nodes
+  // Draw GPS-tagged RF nodes (subtle deterministic micro-spread when stationary so clustered nodes are visible)
+  const stationary = !d.track || d.track.length <= 1;
   (d.nodes || []).forEach(n => {
-    const [x, y] = proj(n.gps.lat, n.gps.lon);
-    let col = '#7dd3fc', r = 3;
+    let [x, y] = proj(n.gps.lat, n.gps.lon);
+    if (stationary) {
+      const h = hashStr(n.id || '');
+      const ang = ((h % 360) * Math.PI) / 180;
+      const rssi = Math.max(-95, Math.min(-40, n.rssi || -80));
+      const spread = 14 + ((rssi - (-40)) / (-95 - (-40))) * 58;
+      x += Math.cos(ang) * spread;
+      y += Math.sin(ang) * spread;
+    }
+    let col = '#7dd3fc', r = 3.2;
     if (n.type === 'BLE') col = '#c084fc';
-    else if (n.type === 'LTE' || n.type === 'GSM' || n.type === 'NR') { col = '#22c55e'; r = 5; }
-    else if (n.type === 'LORA') { col = '#a5b4fc'; r = 5; }
+    else if (n.type === 'LTE' || n.type === 'GSM' || n.type === 'NR') { col = '#22c55e'; r = 5.5; }
+    else if (n.type === 'LORA') { col = '#a5b4fc'; r = 5.5; }
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   });
@@ -595,15 +779,15 @@ function drawRadarMap(d) {
     }
   });
 
-  // Draw Alert markers
+  // Draw Alert rings
   (d.alerts || []).forEach(a => {
     const [x, y] = proj(a.gps.lat, a.gps.lon);
     ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b';
     ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
   });
 
-  // Draw live position crosshair
+  // Draw live GPS position crosshair
   if (d.gps && d.gps.valid) {
     const [cx, cy] = proj(d.gps.lat, d.gps.lon);
     ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
@@ -612,8 +796,9 @@ function drawRadarMap(d) {
     ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
   }
 
+  const modeTag = tilesLoaded > 0 ? 'Dark Street Tiles' : 'Offline Grid';
   document.getElementById('mapStats').textContent =
-    `Route: ${(d.track||[]).length} pts • Nodes: ${(d.nodes||[]).length} • Drones: ${(d.drones||[]).length} • Alerts: ${(d.alerts||[]).length}`;
+    `${modeTag} (${cLat.toFixed(4)}, ${cLon.toFixed(4)}) • Route: ${(d.track||[]).length} • Nodes: ${(d.nodes||[]).length} • Drones: ${(d.drones||[]).length}`;
 }
 
 async function refreshAlerts() {
