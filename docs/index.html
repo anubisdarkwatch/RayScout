@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout Web Flasher // XIAO ESP32-S3 &amp; Orbic RC400L</title>
+<title>RayScout Web Flasher // XIAO ESP32-S3, LilyGO T-Deck Plus &amp; Orbic RC400L</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b0f14' stroke='%2338bdf8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%231d354d' stroke-width='2'/%3E%3Cpath d='M32 32 L32 8 A24 24 0 0 1 53 20 Z' fill='%2338bdf8' fill-opacity='0.35'/%3E%3Cline x1='32' y1='32' x2='53' y2='20' stroke='%2322c55e' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2322c55e'/%3E%3C/svg%3E">
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
@@ -103,9 +103,10 @@
   <div class="hero">
     <img src="rayscout-logo.jpg" alt="RayScout Logo" onerror="this.style.display='none'">
     <h1>RAY<span>SCOUT</span> WEB FLASHER</h1>
-    <p>One-click browser flasher for your <strong>Seeed Studio XIAO ESP32-S3</strong> &amp; <strong>Wio-SX1262</strong> companion sensors — zero PlatformIO, zero drivers, zero command line.</p>
+    <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, &amp; <strong>LilyGO T-Deck Plus</strong> companion devices — zero PlatformIO, zero drivers, zero command line.</p>
     <div class="pill-row">
-      <span class="pill ok">v0.5.0 • Works in Chrome &amp; Edge (Web Serial)</span>
+      <span class="pill ok">v0.6.0 • Works in Chrome &amp; Edge (Web Serial)</span>
+      <span class="pill">NEW: LilyGO T-Deck Plus Pocket Cyberdeck</span>
       <span class="pill">Wi-Fi OTA Updates &amp; Pocket LoRa Pager Role</span>
       <span class="pill">Multi-XIAO Roles &amp; Auto-Detect OLED HUD</span>
       <span class="pill">Captive-Portal Wi-Fi Setup Built-In</span>
@@ -156,6 +157,26 @@
         </esp-web-install-button>
       </div>
     </div>
+
+    <!-- Card 3: LilyGO T-Deck / T-Deck Plus -->
+    <div class="card featured" style="border-color:#6b21a8;box-shadow:0 0 24px rgba(168,85,247,0.12)">
+      <div>
+        <span class="badge orbic">Pocket Cyberdeck • All-in-One</span>
+        <h2>LilyGO T-Deck / T-Deck Plus</h2>
+        <ul>
+          <li><strong>Live 2.8&Prime; IPS HUD:</strong> EFF Rayhunter Sentinel banner, concentric RF Radar, Alerts, Trackers &amp; Geiger Foxhunt</li>
+          <li><strong>Built-In Sensors:</strong> BLE 5.0 (AirTags / OpenDroneID), 915 MHz SX1262 LoRa, &amp; auto-baud T-Deck Plus GPS</li>
+          <li><strong>QWERTY + Trackball:</strong> Type your Orbic Wi-Fi password right on the keyboard, press <code>1-4</code> for tabs, <code>B</code> backlight</li>
+          <li><strong>Instant LoRa Pager:</strong> Press <code>P</code> to switch to off-grid 915 MHz LoRa alert receiver (no Wi-Fi needed!)</li>
+        </ul>
+      </div>
+      <div>
+        <esp-web-install-button manifest="manifest-tdeck-plus.json">
+          <button slot="activate" class="flash-btn" style="border-color:var(--purple);background:linear-gradient(135deg,#4c1d95,#6b21a8)">Flash LilyGO T-Deck / T-Deck Plus</button>
+          <div slot="unsupported" class="unsupported">Your browser does not support Web Serial. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on desktop.</div>
+        </esp-web-install-button>
+      </div>
+    </div>
   </div>
 
   <!-- 3-Step Walkthrough -->
@@ -176,7 +197,9 @@
       </div>
     </div>
     <div class="tip-box">
-      <strong>Bootloader Tip (if flashing fails to connect):</strong> Hold the tiny <strong>B (BOOT)</strong> button on the XIAO, tap <strong>R (RESET)</strong> (or replug USB-C), release <strong>B</strong>, then click Flash again.
+      <strong>Bootloader Tips (if flashing fails to connect):</strong><br>
+      &bull; <strong>XIAO ESP32-S3:</strong> Hold <strong>B (BOOT)</strong>, tap <strong>R (RESET)</strong> (or replug USB-C), release <strong>B</strong>, then click Flash.<br>
+      &bull; <strong>LilyGO T-Deck / T-Deck Plus:</strong> Turn side power switch OFF, hold down the <strong>Trackball Center Click</strong> button while flipping power ON, release, then click Flash!
     </div>
   </div>
 

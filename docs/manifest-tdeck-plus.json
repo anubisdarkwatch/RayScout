@@ -1,0 +1,16 @@
+{
+  "name": "RayScout — LilyGO T-Deck / T-Deck Plus Cyberdeck",
+  "version": "0.6.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "firmware/rayscout-tdeck-plus-factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

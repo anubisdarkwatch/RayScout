@@ -43,3 +43,6 @@ jobs:
       - name: Build Wio-SX1262 + XIAO ESP32-S3 firmware
         working-directory: xiao-sensor
         run: pio run -e xiao_esp32s3_sx1262
+      - name: Build LilyGO T-Deck Plus Cyberdeck firmware
+        working-directory: tdeck-cyberdeck
+        run: pio run -e tdeck_plus
