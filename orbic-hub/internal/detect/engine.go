@@ -15,6 +15,7 @@ import (
 
 	"rayscout/internal/config"
 	"rayscout/internal/model"
+	"rayscout/internal/notify"
 	"rayscout/internal/oui"
 	"rayscout/internal/store"
 )
@@ -93,11 +94,14 @@ type Engine struct {
 	coMoving       map[string]*coMovingTrack
 	trackers       map[string]*trackerState
 	probes         map[string]*probeState
+	rssiHistory    map[string][]model.RSSISample
+	bssidSSIDs     map[string]map[string]struct{}
 	currentCellID  string
 	prevCellType   model.RadioType
 	prevNeighbors  int
 	baselineCells  map[string]bool // loaded from cell_baseline.csv if present
 	companions     map[string]*model.CompanionStatus
+	dispatcher     *notify.Dispatcher
 	httpClient     *http.Client
 	onNewObs       func(model.Observation)
 }
@@ -114,8 +118,11 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 		coMoving:      make(map[string]*coMovingTrack),
 		trackers:      make(map[string]*trackerState),
 		probes:        make(map[string]*probeState),
+		rssiHistory:   make(map[string][]model.RSSISample),
+		bssidSSIDs:    make(map[string]map[string]struct{}),
 		baselineCells: make(map[string]bool),
 		companions:    make(map[string]*model.CompanionStatus),
+		dispatcher:    notify.NewDispatcher(),
 		httpClient:    &http.Client{Timeout: 4 * time.Second},
 		onNewObs:      onNewObs,
 	}
@@ -374,6 +381,15 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		e.observations[key] = &cp
 	}
 
+	// Record rolling RSSI history (last 30 readings) for Geiger Foxhunt mode.
+	if obs.RSSI != 0 {
+		hist := append(e.rssiHistory[obs.ID], model.RSSISample{Timestamp: obs.LastSeen, RSSI: obs.RSSI})
+		if len(hist) > 30 {
+			hist = hist[len(hist)-30:]
+		}
+		e.rssiHistory[obs.ID] = hist
+	}
+
 	// Pipeline 1: Cellular anomaly & baseline diffing.
 	if isCellular(obs.Type) {
 		e.evaluateCellularLocked(obs)
@@ -386,9 +402,10 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		}
 	}
 
-	// Pipeline 3: Evil-Twin watchdog (trusted home/work networks) + Probe Profiler + Tracker Proximity.
+	// Pipeline 3: Evil-Twin watchdog, Pineapple/Karma multi-SSID detector, Probe Profiler & Tracker Proximity.
 	if obs.Type == model.RadioWiFi {
 		e.evaluateEvilTwinLocked(obs)
+		e.evaluatePineappleLocked(obs)
 	}
 	if obs.Type == model.RadioWiFiProbe {
 		e.recordProbeLocked(obs)
@@ -399,11 +416,18 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 
 	// Pipeline 4: Modular signature matching (rules.json) + decoded Remote ID enrichment.
 	e.evaluateSignaturesLocked(obs)
+	sendDroneCoT := false
 	if obs.RemoteID != nil && (obs.RemoteID.BasicID != "" || obs.RemoteID.HasLocation || obs.RemoteID.HasOperator) {
 		e.emitDecodedRemoteIDLocked(obs)
+		sendDroneCoT = true
 	}
 	st := e.sessStore
+	cfgSnap := e.cfg.Snapshot()
 	e.mu.Unlock()
+
+	if sendDroneCoT && cfgSnap.ATAKHost != "" {
+		go e.dispatcher.SendDroneCoT(cfgSnap, obs)
+	}
 
 	if st != nil {
 		st.AppendObs(obs)
@@ -765,9 +789,12 @@ func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Du
 		go e.sessStore.AppendAlert(a)
 	}
 
-	ntfyURL := e.cfg.Snapshot().NtfyURL
-	if ntfyURL != "" && (a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn) {
-		go e.sendNtfy(ntfyURL, a)
+	cfgSnap := e.cfg.Snapshot()
+	if cfgSnap.NtfyURL != "" && (a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn) {
+		go e.sendNtfy(cfgSnap.NtfyURL, a)
+	}
+	if cfgSnap.ATAKHost != "" || cfgSnap.DiscordWebhook != "" || (cfgSnap.TelegramBotToken != "" && cfgSnap.TelegramChatID != "") {
+		go e.dispatcher.SendAlert(cfgSnap, a)
 	}
 }
 
@@ -1210,4 +1237,168 @@ func haversineMeters(lat1, lon1, lat2, lon2 float64) float64 {
 		math.Cos(lat1*math.Pi/180.0)*math.Cos(lat2*math.Pi/180.0)*
 			math.Sin(dLon/2)*math.Sin(dLon/2)
 	return earthR * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+}
+
+// evaluatePineappleLocked flags a single BSSID broadcasting >= 5 distinct SSIDs (Karma / Wi-Fi Pineapple heuristic).
+func (e *Engine) evaluatePineappleLocked(obs model.Observation) {
+	ssid := strings.TrimSpace(obs.Name)
+	if ssid == "" || strings.EqualFold(ssid, "<hidden>") {
+		return
+	}
+	m, ok := e.bssidSSIDs[obs.ID]
+	if !ok {
+		m = make(map[string]struct{})
+		e.bssidSSIDs[obs.ID] = m
+	}
+	m[ssid] = struct{}{}
+	if len(m) >= 5 {
+		ssids := make([]string, 0, len(m))
+		for s := range m {
+			ssids = append(ssids, s)
+		}
+		sort.Strings(ssids)
+		preview := strings.Join(ssids, ", ")
+		if len(preview) > 120 {
+			preview = preview[:117] + "..."
+		}
+		e.addAlertLocked(model.Alert{
+			ID:        fmt.Sprintf("pineapple-%d", obs.LastSeen.UnixNano()),
+			Timestamp: obs.LastSeen,
+			Severity:  model.SeverityHigh,
+			Category:  "pineapple",
+			Title:     "Possible Wi-Fi Pineapple / Karma AP",
+			Detail:    fmt.Sprintf("BSSID %s (%s) broadcast %d distinct SSIDs: %s", obs.ID, obs.Vendor, len(m), preview),
+			DeviceID:  obs.ID,
+			GPS:       obs.GPS,
+		}, "pineapple|"+obs.ID, 5*time.Minute)
+	}
+}
+
+// DeviceHunt returns live telemetry and rolling RSSI samples for Geiger Foxhunt mode.
+func (e *Engine) DeviceHunt(id string) (*model.DeviceHuntInfo, bool) {
+	target := strings.ToUpper(strings.TrimSpace(id))
+	if target == "" {
+		return nil, false
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	var found *model.Observation
+	for _, o := range e.observations {
+		if strings.EqualFold(o.ID, target) {
+			cp := *o
+			found = &cp
+			break
+		}
+	}
+	if found == nil {
+		return nil, false
+	}
+	hist := append([]model.RSSISample(nil), e.rssiHistory[found.ID]...)
+	trend := "steady"
+	if len(hist) >= 2 {
+		diff := hist[len(hist)-1].RSSI - hist[len(hist)-2].RSSI
+		if diff >= 3 {
+			trend = "closer"
+		} else if diff <= -3 {
+			trend = "away"
+		}
+	}
+	age := int64(time.Since(found.LastSeen).Seconds())
+	if age < 0 {
+		age = 0
+	}
+	return &model.DeviceHuntInfo{
+		Observation: *found,
+		History:     hist,
+		Trend:       trend,
+		AgeSec:      age,
+	}, true
+}
+
+// Analytics returns 2.4/5 GHz Wi-Fi channel occupancy, security posture breakdown, and Pineapple/Karma suspects.
+func (e *Engine) Analytics() model.AnalyticsSnapshot {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	chMap := make(map[int]int)
+	sec := map[string]int{
+		"WPA3":   0,
+		"WPA2":   0,
+		"WPA":    0,
+		"WEP":    0,
+		"OPEN":   0,
+		"HIDDEN": 0,
+	}
+
+	for _, o := range e.observations {
+		if o.Type != model.RadioWiFi {
+			continue
+		}
+		if o.Channel > 0 {
+			chMap[o.Channel]++
+		}
+		if strings.TrimSpace(o.Name) == "" || strings.EqualFold(o.Name, "<hidden>") {
+			sec["HIDDEN"]++
+		}
+		up := strings.ToUpper(o.AuthMode)
+		switch {
+		case strings.Contains(up, "WPA3") || strings.Contains(up, "SAE") || strings.Contains(up, "OWE"):
+			sec["WPA3"]++
+		case strings.Contains(up, "WPA2") || strings.Contains(up, "RSN"):
+			sec["WPA2"]++
+		case strings.Contains(up, "WPA"):
+			sec["WPA"]++
+		case strings.Contains(up, "WEP"):
+			sec["WEP"]++
+		default:
+			sec["OPEN"]++
+		}
+	}
+
+	channels := make([]model.ChannelStat, 0, len(chMap))
+	for ch, cnt := range chMap {
+		band := "2.4GHz"
+		if ch > 14 {
+			band = "5GHz"
+		}
+		channels = append(channels, model.ChannelStat{Channel: ch, Band: band, Count: cnt})
+	}
+	sort.Slice(channels, func(i, j int) bool { return channels[i].Channel < channels[j].Channel })
+
+	var suspects []model.PineappleSuspect
+	for bssid, ssidSet := range e.bssidSSIDs {
+		if len(ssidSet) < 3 {
+			continue
+		}
+		ssids := make([]string, 0, len(ssidSet))
+		for s := range ssidSet {
+			ssids = append(ssids, s)
+		}
+		sort.Strings(ssids)
+		var rssi int
+		var last time.Time
+		vendor := oui.Lookup(bssid)
+		if obs, ok := e.observations[string(model.RadioWiFi)+"|"+bssid]; ok {
+			rssi = obs.RSSI
+			last = obs.LastSeen
+			if obs.Vendor != "" {
+				vendor = obs.Vendor
+			}
+		}
+		suspects = append(suspects, model.PineappleSuspect{
+			BSSID:    bssid,
+			Vendor:   vendor,
+			SSIDs:    ssids,
+			RSSI:     rssi,
+			LastSeen: last,
+		})
+	}
+	sort.Slice(suspects, func(i, j int) bool { return len(suspects[i].SSIDs) > len(suspects[j].SSIDs) })
+
+	return model.AnalyticsSnapshot{
+		Channels:          channels,
+		Security:          sec,
+		PineappleSuspects: suspects,
+	}
 }

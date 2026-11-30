@@ -231,3 +231,51 @@ func TestV04EvilTwinTrackersProbesAndMultiXIAO(t *testing.T) {
 		t.Fatalf("expected 1 probe profile with 2 SSIDs and DJI vendor, got %+v", probes)
 	}
 }
+
+func TestV05PineappleAnalyticsAndGeigerHunt(t *testing.T) {
+	cfg := config.Default()
+	cfg.RulesPath = ""
+	cfg.CellBaselinePath = ""
+	eng := NewEngine(cfg, nil)
+	now := time.Now().UTC()
+
+	// Single BSSID broadcasting 5 distinct SSIDs should trigger Wi-Fi Pineapple / Karma alert.
+	for i, ssid := range []string{"FreeWiFi", "Starbucks", "Airport", "HotelGuest", "CorpNet"} {
+		eng.Ingest(model.Observation{
+			Type:      model.RadioWiFi,
+			ID:        "00:13:37:AA:BB:CC",
+			Name:      ssid,
+			AuthMode:  "[ESS]",
+			Channel:   6,
+			Frequency: 2437,
+			RSSI:      -70 + i*5,
+			FirstSeen: now,
+			LastSeen:  now,
+		}, nil)
+	}
+
+	// Check Pineapple alert & Analytics snapshot.
+	var sawPineapple bool
+	for _, a := range eng.Alerts() {
+		if a.Category == "pineapple" && a.DeviceID == "00:13:37:AA:BB:CC" {
+			sawPineapple = true
+		}
+	}
+	if !sawPineapple {
+		t.Fatalf("expected pineapple alert, got %+v", eng.Alerts())
+	}
+
+	an := eng.Analytics()
+	if len(an.PineappleSuspects) != 1 || len(an.PineappleSuspects[0].SSIDs) != 5 {
+		t.Fatalf("expected 1 pineapple suspect with 5 SSIDs, got %+v", an.PineappleSuspects)
+	}
+	if an.Security["OPEN"] < 1 || len(an.Channels) != 1 || an.Channels[0].Channel != 6 {
+		t.Fatalf("unexpected analytics snapshot: %+v", an)
+	}
+
+	// Check Geiger Foxhunt history & rising trend.
+	hunt, ok := eng.DeviceHunt("00:13:37:AA:BB:CC")
+	if !ok || len(hunt.History) != 5 || hunt.Trend != "closer" {
+		t.Fatalf("expected 5 RSSI history points trending closer, got ok=%v hunt=%+v", ok, hunt)
+	}
+}

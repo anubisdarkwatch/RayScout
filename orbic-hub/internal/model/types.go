@@ -120,6 +120,51 @@ type DriveTelemetry struct {
 	UniqueDevices   int     `json:"unique_devices"`
 }
 
+// RSSISample stores one timestamped signal reading for Geiger Foxhunt mode.
+type RSSISample struct {
+	Timestamp time.Time `json:"ts"`
+	RSSI      int       `json:"rssi"`
+}
+
+// DeviceHuntInfo returns full live telemetry + rolling RSSI sparkline for a locked target.
+type DeviceHuntInfo struct {
+	Observation Observation  `json:"observation"`
+	History     []RSSISample `json:"history"`
+	Trend       string       `json:"trend"` // "closer", "away", "steady"
+	AgeSec      int64        `json:"age_s"`
+}
+
+// ChannelStat counts Wi-Fi networks operating on a specific channel.
+type ChannelStat struct {
+	Channel int    `json:"channel"`
+	Band    string `json:"band"` // "2.4GHz" or "5GHz"
+	Count   int    `json:"count"`
+}
+
+// PineappleSuspect flags a single BSSID broadcasting many distinct SSIDs (Karma / Wi-Fi Pineapple heuristic).
+type PineappleSuspect struct {
+	BSSID     string    `json:"bssid"`
+	Vendor    string    `json:"vendor,omitempty"`
+	SSIDs     []string  `json:"ssids"`
+	RSSI      int       `json:"rssi"`
+	LastSeen  time.Time `json:"last_seen"`
+}
+
+// AnalyticsSnapshot powers the Channel Congestion, Security Posture & Pineapple Analyzer panel.
+type AnalyticsSnapshot struct {
+	Channels          []ChannelStat      `json:"channels"`
+	Security          map[string]int     `json:"security"` // WPA3, WPA2, WPA, WEP, OPEN, HIDDEN
+	PineappleSuspects []PineappleSuspect `json:"pineapple_suspects"`
+}
+
+// SessionReplay bundles a saved session's GPS path, observations, and alerts for Map replay & heatmaps.
+type SessionReplay struct {
+	SessionID    string        `json:"session_id"`
+	Track        []GPSFix      `json:"track"`
+	Observations []Observation `json:"observations"`
+	Alerts       []Alert       `json:"alerts"`
+}
+
 // Severity classifies detection alert priority.
 type Severity string
 

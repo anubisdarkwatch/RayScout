@@ -18,6 +18,7 @@ import (
 	"rayscout/internal/detect"
 	"rayscout/internal/export"
 	"rayscout/internal/model"
+	"rayscout/internal/notify"
 	"rayscout/internal/store"
 )
 
@@ -54,20 +55,27 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/logo.jpg", s.handleLogo)
+	mux.HandleFunc("/manifest.json", s.handleManifest)
+	mux.HandleFunc("/sw.js", s.handleServiceWorker)
 	mux.HandleFunc("/api/v1/status", s.handleStatus)
 	mux.HandleFunc("/api/v1/observations", s.handleObservations)
+	mux.HandleFunc("/api/v1/hunt", s.handleHunt)
+	mux.HandleFunc("/api/v1/analytics", s.handleAnalytics)
 	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)
 	mux.HandleFunc("/api/v1/alerts/ack", s.handleAckAlert)
 	mux.HandleFunc("/api/v1/whitelist", s.handleWhitelist)
 	mux.HandleFunc("/api/v1/gps", s.handleGPS)
 	mux.HandleFunc("/api/v1/ingest", s.handleIngest)
+	mux.HandleFunc("/api/v1/companion/ota", s.handleCompanionOTA)
 	mux.HandleFunc("/api/v1/map", s.handleMapData)
 	mux.HandleFunc("/api/v1/trackers", s.handleTrackers)
 	mux.HandleFunc("/api/v1/probes", s.handleProbes)
 	mux.HandleFunc("/api/v1/trusted-networks", s.handleTrustedNetworks)
+	mux.HandleFunc("/api/v1/notify/test", s.handleNotifyTest)
 	mux.HandleFunc("/api/v1/sessions", s.handleSessions)
 	mux.HandleFunc("/api/v1/sessions/new", s.handleNewSession)
 	mux.HandleFunc("/api/v1/sessions/export", s.handleExportSession)
+	mux.HandleFunc("/api/v1/sessions/replay", s.handleSessionReplay)
 	mux.HandleFunc("/api/v1/export/wigle.csv", s.handleExportWiGLE)
 	mux.HandleFunc("/api/v1/export/session.geojson", s.handleExportGeoJSON)
 	mux.HandleFunc("/api/v1/export/session.kml", s.handleExportKML)
@@ -105,6 +113,171 @@ func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
+	data, err := webFS.ReadFile("web/manifest.json")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleServiceWorker(w http.ResponseWriter, r *http.Request) {
+	data, err := webFS.ReadFile("web/sw.js")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Service-Worker-Allowed", "/")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleHunt(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		http.Error(w, "missing id query param", http.StatusBadRequest)
+		return
+	}
+	info, ok := s.engine.DeviceHunt(id)
+	if !ok {
+		http.Error(w, "device not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.engine.Analytics())
+}
+
+func (s *Server) handleSessionReplay(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	curID := ""
+	if s.sessions != nil {
+		curID = s.sessions.CurrentID()
+	}
+	if id == "" || id == curID {
+		obs := s.engine.Observations("", 600)
+		gpsObs := make([]model.Observation, 0, len(obs))
+		for _, o := range obs {
+			if o.GPS != nil && o.GPS.Valid {
+				gpsObs = append(gpsObs, o)
+			}
+		}
+		writeJSON(w, http.StatusOK, model.SessionReplay{
+			SessionID:    curID,
+			Track:        s.engine.TrackPoints(),
+			Observations: gpsObs,
+			Alerts:       s.engine.Alerts(),
+		})
+		return
+	}
+	if s.sessions == nil {
+		writeJSON(w, http.StatusOK, model.SessionReplay{SessionID: id})
+		return
+	}
+	rep, err := s.sessions.LoadReplay(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	snap := s.cfg.Snapshot()
+	gps := s.gps.Current()
+	if gps == nil || !gps.Valid {
+		gps = &model.GPSFix{Latitude: 30.2672, Longitude: -97.7431, Altitude: 150, Valid: true}
+	}
+	testAlert := model.Alert{
+		ID:        fmt.Sprintf("test-%d", time.Now().Unix()),
+		Timestamp: time.Now().UTC(),
+		Severity:  model.SeverityWarn,
+		Category:  "signature",
+		Title:     "RayScout Test Alert",
+		Detail:    fmt.Sprintf("Test notification from %s (v0.5.0)", snap.DeviceName),
+		GPS:       gps,
+	}
+	disp := notify.NewDispatcher()
+	results := map[string]string{}
+	if snap.ATAKHost != "" {
+		if err := notify.SendUDP(snap.ATAKHost, snap.ATAKPort, notify.BuildAlertCoT(testAlert, snap.DeviceName)); err != nil {
+			results["atak"] = "error: " + err.Error()
+		} else {
+			results["atak"] = fmt.Sprintf("sent UDP CoT to %s:%d", snap.ATAKHost, snap.ATAKPort)
+		}
+	}
+	if snap.DiscordWebhook != "" {
+		if err := disp.SendDiscord(snap.DiscordWebhook, testAlert); err != nil {
+			results["discord"] = "error: " + err.Error()
+		} else {
+			results["discord"] = "sent"
+		}
+	}
+	if snap.TelegramBotToken != "" && snap.TelegramChatID != "" {
+		if err := disp.SendTelegram(snap.TelegramBotToken, snap.TelegramChatID, testAlert); err != nil {
+			results["telegram"] = "error: " + err.Error()
+		} else {
+			results["telegram"] = "sent"
+		}
+	}
+	if len(results) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "configure ATAK, Discord, or Telegram in Settings first"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+}
+
+func (s *Server) handleCompanionOTA(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	ipStr := strings.TrimSpace(r.URL.Query().Get("ip"))
+	if ipStr == "" {
+		if comps := s.engine.Companions(); len(comps) > 0 {
+			ipStr = comps[0].LastRemoteIP
+		}
+	}
+	ip := net.ParseIP(ipStr)
+	if ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) {
+		http.Error(w, "target XIAO must be a local LAN IP", http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+	body := io.LimitReader(r.Body, 4*1024*1024) // max 4 MB ESP32 firmware.bin
+	targetURL := fmt.Sprintf("http://%s/ota", ip.String())
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	if r.ContentLength > 0 {
+		req.ContentLength = r.ContentLength
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "failed reaching XIAO OTA at " + targetURL + ": " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	if resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": fmt.Sprintf("XIAO returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target": targetURL, "response": strings.TrimSpace(string(msg))})
+}
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	snap := s.cfg.Snapshot()
 	var currentCell *model.Observation
@@ -117,7 +290,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "0.4.0",
+		"version":      "0.5.0",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -587,6 +760,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"wardrift_username":       snap.WardriftUsername,
 			"wardrift_configured":     snap.WardriftUsername != "" && snap.WardriftPassword != "",
 			"ntfy_url":                snap.NtfyURL,
+			"atak_host":               snap.ATAKHost,
+			"atak_port":               snap.ATAKPort,
+			"discord_configured":      snap.DiscordWebhook != "",
+			"telegram_configured":     snap.TelegramBotToken != "" && snap.TelegramChatID != "",
+			"telegram_chat_id":        snap.TelegramChatID,
 			"whitelist_macs":          snap.WhitelistMACs,
 		})
 	case http.MethodPut, http.MethodPost:
@@ -602,6 +780,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			WardriftUsername     *string  `json:"wardrift_username"`
 			WardriftPassword     *string  `json:"wardrift_password"`
 			NtfyURL              *string  `json:"ntfy_url"`
+			ATAKHost             *string  `json:"atak_host"`
+			ATAKPort             *int     `json:"atak_port"`
+			DiscordWebhook       *string  `json:"discord_webhook"`
+			TelegramBotToken     *string  `json:"telegram_bot_token"`
+			TelegramChatID       *string  `json:"telegram_chat_id"`
 			CoMovingMinCells     *int     `json:"comoving_min_cells"`
 			CoMovingMinDistM     *float64 `json:"comoving_min_dist_m"`
 			DeauthAlertThreshold *int     `json:"deauth_alert_threshold"`
@@ -645,6 +828,21 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if patch.NtfyURL != nil {
 				c.NtfyURL = strings.TrimSpace(*patch.NtfyURL)
 			}
+			if patch.ATAKHost != nil {
+				c.ATAKHost = strings.TrimSpace(*patch.ATAKHost)
+			}
+			if patch.ATAKPort != nil && *patch.ATAKPort > 0 {
+				c.ATAKPort = *patch.ATAKPort
+			}
+			if patch.DiscordWebhook != nil && *patch.DiscordWebhook != "" {
+				c.DiscordWebhook = strings.TrimSpace(*patch.DiscordWebhook)
+			}
+			if patch.TelegramBotToken != nil && *patch.TelegramBotToken != "" {
+				c.TelegramBotToken = strings.TrimSpace(*patch.TelegramBotToken)
+			}
+			if patch.TelegramChatID != nil {
+				c.TelegramChatID = strings.TrimSpace(*patch.TelegramChatID)
+			}
 			if patch.CoMovingMinCells != nil && *patch.CoMovingMinCells > 0 {
 				c.CoMovingMinCells = *patch.CoMovingMinCells
 			}
@@ -685,7 +883,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

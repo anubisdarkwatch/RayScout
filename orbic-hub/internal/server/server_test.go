@@ -113,4 +113,14 @@ func TestServerIngestLoRaRelayAndWiGLEExport(t *testing.T) {
 	if wKML.Code != http.StatusOK || !strings.Contains(wKML.Body.String(), "<kml") {
 		t.Fatalf("KML export failed: HTTP %d", wKML.Code)
 	}
+
+	// 5. Verify v0.5.0 endpoints: PWA manifest/SW, analytics, hunt, and session replay.
+	for _, path := range []string{"/manifest.json", "/sw.js", "/api/v1/analytics", "/api/v1/hunt?id=AA:BB:CC:11:22:33", "/api/v1/sessions/replay"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s HTTP %d: %s", path, w.Code, w.Body.String())
+		}
+	}
 }

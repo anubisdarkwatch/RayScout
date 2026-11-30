@@ -46,6 +46,11 @@ type Config struct {
 	WardriftUsername   string   `json:"wardrift_username"`
 	WardriftPassword   string   `json:"wardrift_password"`
 	NtfyURL            string                 `json:"ntfy_url"`             // Optional ntfy.sh topic URL for push alerts
+	ATAKHost           string                 `json:"atak_host"`            // Optional ATAK/WinTAK CoT UDP host or multicast (e.g. 239.2.3.1)
+	ATAKPort           int                    `json:"atak_port"`            // Default 6969
+	DiscordWebhook     string                 `json:"discord_webhook"`      // Optional Discord webhook URL
+	TelegramBotToken   string                 `json:"telegram_bot_token"`   // Optional Telegram Bot token
+	TelegramChatID     string                 `json:"telegram_chat_id"`     // Optional Telegram chat ID
 	DeviceName         string                 `json:"device_name"`          // Metadata tag written to WiGLE CSV header
 	WhitelistMACs      []string               `json:"whitelist_macs"`       // Own devices ignored by co-moving detector
 	TrustedNetworks    []model.TrustedNetwork `json:"trusted_networks"`     // Known SSIDs/BSSIDs watched for Evil-Twin attacks
@@ -74,6 +79,7 @@ func Default() *Config {
 		WardriftURL:          "https://wardrift.net",
 		WardriftLoginPath:    "/api/login",
 		WardriftUploadPath:   "/api/upload",
+		ATAKPort:             6969,
 		DeviceName:           "RayScout-Orbic-RC400L",
 		WhitelistMACs:        []string{},
 		TrustedNetworks:      []model.TrustedNetwork{},

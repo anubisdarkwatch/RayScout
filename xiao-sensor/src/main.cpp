@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <esp_wifi.h>
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
@@ -158,7 +159,7 @@ static void initOLED() {
     g_oled.setTextColor(SSD1306_WHITE);
     g_oled.setTextSize(1);
     g_oled.setCursor(0, 0);
-    g_oled.println("RAYSCOUT v0.4 HUD");
+    g_oled.println("RAYSCOUT v0.5 HUD");
     g_oled.println(g_cfg.nodeId);
     g_oled.println("Booting radios...");
     g_oled.display();
@@ -237,6 +238,7 @@ static void runCaptiveSetupPortal() {
                   "<option value='all'" + String(g_cfg.role == "all" ? " selected" : "") + ">All Radios (BLE + Probes + LoRa)</option>"
                   "<option value='ble_probe'" + String(g_cfg.role == "ble_probe" ? " selected" : "") + ">Dedicated BLE + Wi-Fi Probes (Fast)</option>"
                   "<option value='lora_gps'" + String(g_cfg.role == "lora_gps" ? " selected" : "") + ">Dedicated LoRa + Hardware GPS</option>"
+                  "<option value='pager'" + String(g_cfg.role == "pager" ? " selected" : "") + ">Pocket LoRa Alert Pager (915 MHz RX)</option>"
                   "</select>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
     web.send(200, "text/html", html);
@@ -537,7 +539,111 @@ static void transmitLoRaAlert(const String &msg) {
   }
   loraRadio.startReceive();
 }
+
+static void runLoRaPagerLoop() {
+  static String lastAlert = "Listening 906.875MHz";
+  static int rxCount = 0;
+  static float lastRssi = 0;
+
+  if (loraReady && loraRxFlag) {
+    loraRxFlag = false;
+    uint8_t buf[180];
+    size_t len = loraRadio.getPacketLength();
+    if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+    int st = loraRadio.readData(buf, len);
+    if (st == RADIOLIB_ERR_NONE && len > 0) {
+      buf[len] = '\0';
+      rxCount++;
+      lastRssi = loraRadio.getRSSI();
+      String txt = String((const char *)buf);
+      if (txt.startsWith("RS|")) {
+        lastAlert = txt.substring(3);
+      } else {
+        lastAlert = String("LoRa ") + String(len) + "B";
+      }
+      Serial.printf("[Pager RX #%d] RSSI=%.0f | %s\n", rxCount, lastRssi, lastAlert.c_str());
+      signalFeedback(txt.indexOf("HIGH") >= 0 ? 2 : 1);
+    }
+    loraRadio.startReceive();
+  }
+
+  if (g_oledReady) {
+    g_oled.clearDisplay();
+    g_oled.setTextSize(1);
+    g_oled.setCursor(0, 0);
+    g_oled.printf("RAYSCOUT PAGER #%d\n", rxCount);
+    g_oled.printf("915MHz RSSI: %.0fdBm\n", lastRssi);
+    g_oled.println("--------------------");
+    g_oled.println(lastAlert.substring(0, 60));
+    g_oled.display();
+  }
+  delay(150);
+}
 #endif
+
+// --- Wireless OTA Update Window (POST /ota with raw firmware.bin over Orbic Wi-Fi) ---
+static void serveOTAWindow(uint32_t windowMs) {
+  WiFiServer otaSrv(80);
+  otaSrv.begin();
+  uint32_t start = millis();
+  while ((millis() - start) < windowMs) {
+    WiFiClient client = otaSrv.available();
+    if (!client) {
+      delay(20);
+      continue;
+    }
+    client.setTimeout(15000);
+    String reqLine = client.readStringUntil('\n');
+    size_t contentLen = 0;
+    while (client.connected()) {
+      String hdr = client.readStringUntil('\n');
+      hdr.trim();
+      if (hdr.length() == 0) break;
+      String low = hdr;
+      low.toLowerCase();
+      if (low.startsWith("content-length:")) {
+        contentLen = (size_t)hdr.substring(15).toInt();
+      }
+    }
+    if (reqLine.startsWith("POST /ota") && contentLen > 0) {
+      Serial.printf("[OTA] Receiving %u bytes over Wi-Fi...\n", (unsigned)contentLen);
+      updateOLED("OTA Flash...");
+      if (Update.begin(contentLen)) {
+        uint8_t buf[1024];
+        size_t written = 0;
+        while (written < contentLen && client.connected()) {
+          size_t avail = client.available();
+          if (avail > 0) {
+            size_t toRead = avail > sizeof(buf) ? sizeof(buf) : avail;
+            if (written + toRead > contentLen) toRead = contentLen - written;
+            size_t n = client.readBytes(buf, toRead);
+            if (n > 0) {
+              Update.write(buf, n);
+              written += n;
+            }
+          } else {
+            delay(5);
+          }
+        }
+        if (Update.end(true)) {
+          client.print("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOTA OK, rebooting...\n");
+          client.stop();
+          delay(400);
+          ESP.restart();
+        } else {
+          client.print("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\nOTA end failed\n");
+        }
+      } else {
+        client.print("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\nOTA begin failed\n");
+      }
+    } else {
+      client.print("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nRayScout XIAO v0.5 OTA Ready (POST /ota)\n");
+    }
+    client.stop();
+    break;
+  }
+  otaSrv.stop();
+}
 
 // --- Phase 3: Sync JSON Batch to Orbic RC400L Hub ---
 static void syncWithOrbicHub() {
@@ -642,6 +748,8 @@ static void syncWithOrbicHub() {
     Serial.printf("[Sync] POST failed: HTTP %d\n", code);
   }
   http.end();
+  // Brief Wi-Fi OTA service window so the Orbic dashboard can push firmware.bin wirelessly.
+  serveOTAWindow(1200);
   WiFi.disconnect(true);
 }
 
@@ -655,10 +763,10 @@ void setup() {
 
   loadRuntimeConfig();
   initOLED();
-  Serial.printf("\n=== RayScout XIAO Sensor v0.4 (%s, role=%s) ===\n", g_cfg.nodeId.c_str(), g_cfg.role.c_str());
+  Serial.printf("\n=== RayScout XIAO Sensor v0.5 (%s, role=%s) ===\n", g_cfg.nodeId.c_str(), g_cfg.role.c_str());
 
-  // Hold BOOT button during power-on (or leave placeholder Wi-Fi) to launch Setup Portal immediately.
-  if (digitalRead(BOOT_BUTTON_PIN) == LOW || g_cfg.ssid == "Orbic-Speed-4G") {
+  // Hold BOOT button during power-on (or leave placeholder Wi-Fi when not in pager mode) to launch Setup Portal.
+  if (digitalRead(BOOT_BUTTON_PIN) == LOW || (g_cfg.role != "pager" && g_cfg.ssid == "Orbic-Speed-4G")) {
     updateOLED("Setup AP");
     runCaptiveSetupPortal();
   }
@@ -673,6 +781,12 @@ void setup() {
 }
 
 void loop() {
+#ifdef ENABLE_LORA_SX1262
+  if (g_cfg.role == "pager") {
+    runLoRaPagerLoop();
+    return;
+  }
+#endif
   drainGPS();
 #ifdef ENABLE_LORA_SX1262
   pollLoRaPassiveRx();

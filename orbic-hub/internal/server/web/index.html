@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v0.4 // Orbic RC400L RF &amp; Wardriving Hub</title>
+<title>RayScout v0.5 // Orbic RC400L RF &amp; Wardriving Hub</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/logo.jpg">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b0f14' stroke='%2338bdf8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%231d354d' stroke-width='2'/%3E%3Cpath d='M32 32 L32 8 A24 24 0 0 1 53 20 Z' fill='%2338bdf8' fill-opacity='0.35'/%3E%3Cline x1='32' y1='32' x2='53' y2='20' stroke='%2322c55e' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2322c55e'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -135,6 +140,25 @@
   .modal-box { width: 100%; max-width: 560px; background: #101721; border: 1.5px solid rgba(56,189,248,0.45); border-radius: 12px; padding: 18px; box-shadow: 0 16px 48px rgba(0,0,0,0.65); }
   .kv-grid { display: grid; grid-template-columns: 125px 1fr; gap: 6px 10px; font-size: 0.8rem; margin: 12px 0; }
   .kv-k { color: var(--muted); }
+
+  /* Geiger Counter Foxhunt Modal */
+  .geiger-rssi { font-size: 3.1rem; font-weight: 800; text-align: center; letter-spacing: -0.02em; margin: 8px 0 4px; color: var(--accent); }
+  .geiger-bar-bg { height: 18px; background: #0a1017; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 8px 0 12px; }
+  .geiger-bar-fill { height: 100%; width: 20%; background: linear-gradient(90deg, #38bdf8, #22c55e, #f59e0b, #ef4444); transition: width 0.25s ease; }
+  #geigerCanvas { width: 100%; height: 120px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
+  #chanCanvas { width: 100%; height: 220px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
+
+  /* Landscape 1280x720 Tactical Touchscreen HUD Mode (Tab5 / Tablet / CarPlay) */
+  body.hud-mode { padding: 6px; }
+  body.hud-mode .dash-frame { max-width: 100%; border-radius: 10px; padding: 10px; }
+  body.hud-mode .toolbar.main-actions { display: none; }
+  body.hud-mode .grid { grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 8px; }
+  body.hud-mode .card { padding: 8px 10px; }
+  body.hud-mode .card .val { font-size: 1.45rem; }
+  body.hud-mode .tabs button { padding: 10px 16px; font-size: 0.95rem; font-weight: 700; }
+  body.hud-mode #radarCanvas { height: 460px; }
+  body.hud-mode table { font-size: 0.92rem; }
+  body.hud-mode td, body.hud-mode th { padding: 10px; }
   @media (max-width: 640px) { .hide-sm { display: none; } .dash-frame { padding: 10px; } .search-input { width: 100% !important; } }
 </style>
 </head>
@@ -160,19 +184,39 @@
   </div>
 </div>
 
+<!-- RF Foxhunt / Geiger Counter Modal -->
+<div class="modal-bg" id="geigerModal" onclick="if(event.target===this) closeGeiger()">
+  <div class="modal-box" style="max-width:600px">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px">
+      <strong style="color:var(--ok)" id="geigerTitle">RF FOXHUNT // SIGNAL GEIGER</strong>
+      <div style="display:flex;gap:6px">
+        <button id="btnGeigerSound" class="active" onclick="toggleGeigerAudio()">Geiger Audio: ON</button>
+        <button onclick="closeGeiger()">Close</button>
+      </div>
+    </div>
+    <div style="text-align:center;font-size:0.8rem;color:var(--muted);margin-top:8px" id="geigerSub">--</div>
+    <div class="geiger-rssi" id="geigerRSSI">-- dBm</div>
+    <div style="text-align:center;margin-bottom:6px"><span class="badge steady" id="geigerTrend">LOCKING...</span> <span style="font-size:0.78rem;color:var(--muted);margin-left:8px" id="geigerMeta">Best: --</span></div>
+    <div class="geiger-bar-bg"><div class="geiger-bar-fill" id="geigerBar"></div></div>
+    <canvas id="geigerCanvas"></canvas>
+    <div style="font-size:0.74rem;color:var(--muted);margin-top:8px;text-align:center">Walk slowly and watch the RSSI peak — Geiger ticks speed up &amp; rise in pitch as you approach the transmitter.</div>
+  </div>
+</div>
+
 <div class="dash-frame">
 <header>
   <div class="brand-wrap">
     <img class="brand-logo" src="/logo.jpg" alt="RayScout">
     <div>
-      <h1>RAYSCOUT v0.4 // ORBIC RC400L</h1>
-      <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Multi-XIAO ESP32-S3 / Wio-SX1262 Mesh</div>
+      <h1>RAYSCOUT v0.5 // ORBIC RC400L</h1>
+      <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Multi-XIAO / Tab5 HUD Mesh</div>
     </div>
   </div>
-  <div style="display:flex;flex-wrap:wrap;gap:6px">
+  <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
     <span class="pill"><span class="dot" id="dotGPS"></span><span id="txtGPS">GPS: No Fix</span></span>
     <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO: Standalone</span></span>
     <span class="pill" id="pillBatt" style="display:none"><span id="txtBatt">Battery: --</span></span>
+    <button onclick="toggleHudMode()" id="btnHud" title="1280x720 Touchscreen / Car / Tablet HUD Mode">HUD Mode</button>
   </div>
 </header>
 
@@ -216,7 +260,7 @@
   <div class="card"><div class="label">Open Alerts</div><div class="val" id="stAlerts" style="color:var(--warn)">0</div></div>
 </div>
 
-<div class="toolbar">
+<div class="toolbar main-actions">
   <a class="btn primary" href="/api/v1/export/wigle.csv">WiGLE v1.6 CSV</a>
   <a class="btn" href="/api/v1/export/session.kml">Google Earth 3D KML</a>
   <a class="btn" href="/api/v1/export/session.geojson">GeoJSON</a>
@@ -233,6 +277,7 @@
   <button class="active" onclick="showTab('spectrum', this)">Live Spectrum</button>
   <button onclick="showTab('map', this)">Live Map &amp; Radar</button>
   <button onclick="showTab('trackers', this)">Trackers &amp; Probes</button>
+  <button onclick="showTab('analytics', this)">Channels &amp; Security</button>
   <button onclick="showTab('alerts', this)">Alerts</button>
   <button onclick="showTab('sessions', this)">Sessions</button>
   <button onclick="showTab('rules', this)">Signature Rules</button>
@@ -272,13 +317,21 @@
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <button class="active" id="btnModeMap" onclick="setMapMode('map')">Street Map</button>
         <button id="btnModeRadar" onclick="setMapMode('radar')">RF Signal Radar (RSSI)</button>
-        <span id="zoomControls" style="display:inline-flex;align-items:center;gap:4px;margin-left:6px">
+        <button id="btnHeatmap" onclick="toggleHeatmap()">Heatmap: OFF</button>
+        <button onclick="cacheOfflineTiles()" id="btnCacheTiles">Cache Area Offline</button>
+        <span id="zoomControls" style="display:inline-flex;align-items:center;gap:4px;margin-left:4px">
           <button onclick="zoomMap(-1)">−</button>
           <span style="font-size:0.78rem;color:var(--muted);padding:0 4px" id="txtZoom">Z16</span>
           <button onclick="zoomMap(1)">+</button>
         </span>
       </div>
       <div style="font-size:0.76rem;color:var(--muted)" id="mapStats">Loading map...</div>
+    </div>
+    <div id="replayBar" style="display:none;align-items:center;gap:10px;background:#0d141d;border:1px solid var(--border);border-radius:6px;padding:7px 10px;margin-bottom:8px;font-size:0.78rem">
+      <strong style="color:var(--accent)" id="replayLabel">Replay</strong>
+      <input type="range" id="replaySlider" min="1" max="100" value="100" style="flex:1" oninput="renderReplayStep()">
+      <span id="replayStepTxt">100%</span>
+      <button onclick="exitReplay()">Return to Live</button>
     </div>
     <canvas id="radarCanvas"></canvas>
     <div class="legend">
@@ -297,7 +350,7 @@
     <div class="label" style="margin-bottom:8px">BLE Tracker Proximity Monitor (AirTag / Tile / SmartTag / Chipolo)</div>
     <table>
       <thead>
-        <tr><th>Kind</th><th>MAC / ID</th><th>Proximity Trend</th><th>RSSI (Best)</th><th>Duration</th><th>Cells Seen</th></tr>
+        <tr><th>Kind</th><th>MAC / ID</th><th>Proximity Trend</th><th>RSSI (Best)</th><th>Duration</th><th>Cells / Hunt</th></tr>
       </thead>
       <tbody id="trackersBody"></tbody>
     </table>
@@ -309,6 +362,30 @@
         <tr><th>Client MAC</th><th>Vendor</th><th>Probed Network SSIDs</th><th>RSSI</th><th>Count</th></tr>
       </thead>
       <tbody id="probesBody"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="tab-analytics" class="section">
+  <div class="grid" id="secPostureGrid" style="margin-bottom:12px">
+    <div class="card"><div class="label">WPA3 / SAE</div><div class="val" style="color:var(--ok)" id="secWpa3">0</div></div>
+    <div class="card"><div class="label">WPA2</div><div class="val" style="color:var(--accent)" id="secWpa2">0</div></div>
+    <div class="card"><div class="label">WPA (Legacy)</div><div class="val" style="color:var(--warn)" id="secWpa">0</div></div>
+    <div class="card"><div class="label">WEP (Broken)</div><div class="val" style="color:var(--high)" id="secWep">0</div></div>
+    <div class="card"><div class="label">OPEN (Unencrypted)</div><div class="val" style="color:var(--warn)" id="secOpen">0</div></div>
+    <div class="card"><div class="label">Hidden SSIDs</div><div class="val" style="color:var(--purple)" id="secHidden">0</div></div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="label" style="margin-bottom:8px">2.4 GHz &amp; 5 GHz Wi-Fi Channel Congestion</div>
+    <canvas id="chanCanvas"></canvas>
+  </div>
+  <div class="card">
+    <div class="label" style="margin-bottom:8px">Wi-Fi Pineapple / Karma / Multi-SSID AP Suspects (&ge; 3 SSIDs sharing one BSSID)</div>
+    <table>
+      <thead>
+        <tr><th>BSSID</th><th>Vendor</th><th>SSID Count</th><th>Broadcast SSIDs</th><th>RSSI</th><th>Hunt</th></tr>
+      </thead>
+      <tbody id="pineappleBody"></tbody>
     </table>
   </div>
 </section>
@@ -377,6 +454,23 @@
       <div><div class="label">WDGWars Profile Token (leave blank to keep)</div><input type="password" id="cfgWdgToken" placeholder="From wdgwars.pl profile"></div>
     </div>
 
+    <div class="sub-head">ATAK / WinTAK (CoT UDP) &amp; Discord / Telegram Live Alerts</div>
+    <div class="form-grid">
+      <div><div class="label">ATAK CoT Host / Multicast IP</div><input type="text" id="cfgAtakHost" placeholder="239.2.3.1 (or WinTAK IP)"></div>
+      <div><div class="label">ATAK UDP Port</div><input type="number" id="cfgAtakPort" placeholder="6969"></div>
+      <div><div class="label">Discord Webhook URL (leave blank to keep)</div><input type="password" id="cfgDiscord" placeholder="https://discord.com/api/webhooks/..."></div>
+      <div><div class="label">Telegram Bot Token (leave blank to keep)</div><input type="password" id="cfgTgToken" placeholder="123456:ABC-DEF..."></div>
+      <div><div class="label">Telegram Chat ID</div><input type="text" id="cfgTgChat" placeholder="-1001234567890"></div>
+      <div style="display:flex;align-items:flex-end"><button onclick="sendTestNotify()">Send Test Alert</button></div>
+    </div>
+
+    <div class="sub-head">XIAO ESP32-S3 Wireless OTA Firmware Update (Over Orbic Wi-Fi)</div>
+    <div class="form-grid" style="margin-bottom:10px">
+      <div><div class="label">Connected XIAO Node</div><select id="otaNodeSelect" style="width:100%;margin-top:4px"><option value="">Auto (first connected XIAO)</option></select></div>
+      <div><div class="label">Firmware Binary (firmware.bin)</div><input type="file" id="otaFile" accept=".bin" style="margin-top:6px;font-size:0.8rem"></div>
+      <div style="display:flex;align-items:flex-end"><button class="green" onclick="uploadXiaoOTA()">Flash XIAO Over Wi-Fi</button></div>
+    </div>
+
     <div style="margin-top:14px">
       <button class="primary" onclick="saveConfig()">Save Settings</button>
       <span style="font-size:0.76rem;color:var(--muted);margin-left:10px">NMEA GPS TCP/UDP listener active on port 10110 (ShareGPS / GPS2IP)</span>
@@ -393,10 +487,31 @@ let mapMode = 'map';
 let mapZoom = 16;
 let lastMapData = null;
 let lastObsList = [];
+let lastCompanions = [];
 let audioMode = 0; // 0=OFF, 1=CHIME, 2=VOICE
 let announcedAlertIds = new Set();
 let alertsBootstrapped = false;
+let heatmapOn = false;
+let replayData = null;
+let geigerTargetId = null;
+let geigerPollTimer = null;
+let geigerTickTimer = null;
+let geigerSoundOn = true;
+let geigerLastRssi = -95;
 const tileCache = new Map();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+if (new URLSearchParams(window.location.search).get('hud') === '1') {
+  document.body.classList.add('hud-mode');
+}
+
+function toggleHudMode() {
+  const on = document.body.classList.toggle('hud-mode');
+  document.getElementById('btnHud').className = on ? 'active' : '';
+  if (activeTab === 'map' && lastMapData) drawMapOrRadar(lastMapData, lastObsList);
+}
 
 document.getElementById('btnOpenRH').href = `http://${window.location.hostname}:8080`;
 
@@ -455,9 +570,10 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'rules') loadRules();
-  if (name === 'settings') { loadConfig(); loadTrusted(); }
+  if (name === 'settings') { loadConfig(); loadTrusted(); populateOtaNodes(); }
   if (name === 'sessions') refreshSessions();
   if (name === 'trackers') refreshTrackersAndProbes();
+  if (name === 'analytics') refreshAnalytics();
   if (name === 'map') refreshMap();
 }
 
@@ -551,7 +667,8 @@ async function refreshStatus() {
     }
 
     // Multi-XIAO status summary
-    const activeNodes = (d.companions || []).filter(c => c.connected);
+    lastCompanions = d.companions || [];
+    const activeNodes = lastCompanions.filter(c => c.connected);
     if (activeNodes.length > 0) {
       document.getElementById('dotS3').className = 'dot ok';
       const labels = activeNodes.map(c => {
@@ -639,7 +756,8 @@ function openInspector(idx) {
   if (o.gps && o.gps.valid) rows.push(['GPS Coords', `${o.gps.lat.toFixed(6)}, ${o.gps.lon.toFixed(6)}`]);
 
   document.getElementById('inspBody').innerHTML = rows.map(([k, v]) => `<div class="kv-k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
-  let acts = `<button onclick="whitelistMac('${esc(o.id)}');closeInspector()">Whitelist MAC</button>`;
+  let acts = `<button class="green" onclick="closeInspector();openGeiger('${esc(o.id)}')">Hunt Signal (Geiger)</button>`;
+  acts += `<button onclick="whitelistMac('${esc(o.id)}');closeInspector()">Whitelist MAC</button>`;
   if (o.type === 'WIFI' && o.name) {
     acts += `<button class="primary" onclick="trustQuick('${esc(o.name)}','${esc(o.id)}')">Trust Network (Evil-Twin Watch)</button>`;
   }
@@ -671,7 +789,7 @@ async function refreshTrackersAndProbes() {
         <td><span class="badge ${t.trend}">${arrow}</span></td>
         <td>${t.rssi} dBm (${t.best_rssi})</td>
         <td>${t.duration_s}s (${t.seen_count}x)</td>
-        <td>${t.cell_count} cells</td>
+        <td>${t.cell_count} cells <button class="green" style="padding:2px 7px;margin-left:6px;font-size:0.72rem" onclick="openGeiger('${esc(t.id)}')">Hunt</button></td>
       </tr>`;
     }).join('') : '<tr><td colspan="6" style="color:var(--muted)">No BLE trackers (AirTag / Tile / SmartTag / Chipolo) detected yet.</td></tr>';
 
@@ -686,12 +804,96 @@ async function refreshTrackersAndProbes() {
 }
 
 async function refreshMap() {
+  if (replayData) { renderReplayStep(); return; }
   try {
     const [rMap, rObs] = await Promise.all([fetch('/api/v1/map'), fetch('/api/v1/observations?limit=150')]);
     lastMapData = await rMap.json();
     const obs = await rObs.json();
     drawMapOrRadar(lastMapData, obs);
   } catch (e) {}
+}
+
+function toggleHeatmap() {
+  heatmapOn = !heatmapOn;
+  const b = document.getElementById('btnHeatmap');
+  b.textContent = heatmapOn ? 'Heatmap: ON' : 'Heatmap: OFF';
+  b.className = heatmapOn ? 'active' : '';
+  if (replayData) renderReplayStep();
+  else if (lastMapData) drawMapOrRadar(lastMapData, lastObsList);
+}
+
+async function cacheOfflineTiles() {
+  const d = lastMapData;
+  let lat = null, lon = null;
+  if (d && d.gps && d.gps.valid) { lat = d.gps.lat; lon = d.gps.lon; }
+  else if (d && d.track && d.track.length) { lat = d.track[d.track.length-1].lat; lon = d.track[d.track.length-1].lon; }
+  if (lat === null) { setMsg('Need a GPS fix first to know which area to cache offline', true); return; }
+  const btn = document.getElementById('btnCacheTiles');
+  btn.textContent = 'Caching tiles...';
+  let ok = 0, total = 0;
+  try {
+    const cache = ('caches' in window) ? await caches.open('rayscout-tiles-v1') : null;
+    for (const z of [14, 15, 16]) {
+      const [wx, wy] = latLonToWorldPx(lat, lon, z);
+      const cx = Math.floor(wx / 256), cy = Math.floor(wy / 256);
+      const rad = z === 16 ? 2 : 1;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          total++;
+          const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${cy+dy}/${cx+dx}`;
+          try {
+            const resp = await fetch(url, { mode: 'cors' });
+            if (resp && resp.ok) { if (cache) await cache.put(url, resp.clone()); ok++; }
+          } catch (e) {}
+        }
+      }
+    }
+    setMsg(`Cached ${ok}/${total} dark street tiles for offline field use!`);
+  } catch (e) { setMsg('Offline cache error: ' + e.message, true); }
+  btn.textContent = 'Cache Area Offline';
+}
+
+async function replaySession(id) {
+  setMsg('Loading replay for ' + id + '...');
+  try {
+    const r = await fetch('/api/v1/sessions/replay?id=' + encodeURIComponent(id));
+    if (!r.ok) { setMsg('Failed to load session replay', true); return; }
+    replayData = await r.json();
+    document.getElementById('replayBar').style.display = 'flex';
+    document.getElementById('replayLabel').textContent = 'Replay: ' + id;
+    const slider = document.getElementById('replaySlider');
+    slider.value = 100;
+    showTab('map', document.querySelectorAll('.tabs button')[1]);
+    renderReplayStep();
+    setMsg(`Loaded replay: ${(replayData.observations||[]).length} devices, ${(replayData.track||[]).length} GPS points`);
+  } catch (e) { setMsg('Replay error: ' + e.message, true); }
+}
+
+function renderReplayStep() {
+  if (!replayData) return;
+  const pct = parseInt(document.getElementById('replaySlider').value, 10) || 100;
+  document.getElementById('replayStepTxt').textContent = pct + '%';
+  const trk = replayData.track || [];
+  const obs = (replayData.observations || []).filter(o => o.gps && o.gps.valid);
+  const al = (replayData.alerts || []).filter(a => a.gps && a.gps.valid);
+  const tCut = Math.max(1, Math.ceil((trk.length * pct) / 100));
+  const oCut = Math.ceil((obs.length * pct) / 100);
+  const slicedTrack = trk.slice(0, tCut);
+  const slicedNodes = obs.slice(0, oCut);
+  const synthetic = {
+    gps: slicedTrack.length ? slicedTrack[slicedTrack.length - 1] : null,
+    track: slicedTrack,
+    nodes: slicedNodes,
+    drones: slicedNodes.filter(o => o.remote_id && (o.remote_id.has_location || o.remote_id.has_operator)),
+    alerts: al,
+  };
+  drawMapOrRadar(synthetic, slicedNodes);
+}
+
+function exitReplay() {
+  replayData = null;
+  document.getElementById('replayBar').style.display = 'none';
+  refreshMap();
 }
 
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0); }
@@ -810,6 +1012,25 @@ function drawStreetMap(ctx, W, H, d) {
     ctx.stroke();
   }
   const stationary = !d.track || d.track.length <= 1;
+  if (heatmapOn && (d.nodes || []).length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    (d.nodes || []).forEach(n => {
+      let [x, y] = proj(n.gps.lat, n.gps.lon);
+      if (stationary) {
+        const ang = ((hashStr(n.id || '') % 360) * Math.PI) / 180;
+        const spread = 14 + ((Math.max(-95, Math.min(-40, n.rssi || -80)) + 40) / -55) * 58;
+        x += Math.cos(ang) * spread; y += Math.sin(ang) * spread;
+      }
+      const g = ctx.createRadialGradient(x, y, 2, x, y, 26);
+      g.addColorStop(0, 'rgba(239, 68, 68, 0.22)');
+      g.addColorStop(0.5, 'rgba(245, 158, 11, 0.10)');
+      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+  }
   (d.nodes || []).forEach(n => {
     let [x, y] = proj(n.gps.lat, n.gps.lon);
     if (stationary) {
@@ -871,6 +1092,7 @@ async function refreshAlerts() {
           <div style="font-size:0.82rem;margin-top:3px">${esc(a.detail)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
+          ${a.device_id ? `<button class="green" onclick="openGeiger('${esc(a.device_id)}')">Hunt</button>` : ''}
           ${a.device_id ? `<button onclick="whitelistMac('${esc(a.device_id)}')">Whitelist</button>` : ''}
           ${!a.acked ? `<button onclick="ackAlert('${esc(a.id)}')">Ack</button>` : ''}
         </div>
@@ -887,7 +1109,10 @@ async function refreshSessions() {
       <td>${s.active ? '<span class="badge LTE">ACTIVE</span>' : '<span style="color:var(--muted)">Archived</span>'}</td>
       <td>${new Date(s.updated_at).toLocaleString()}</td>
       <td>${formatBytes(s.size_bytes)}</td>
-      <td><a class="btn" href="/api/v1/sessions/export?id=${encodeURIComponent(s.id)}">WiGLE CSV</a></td>
+      <td>
+        <button class="primary" style="margin-right:4px" onclick="replaySession('${esc(s.id)}')">Replay Map</button>
+        <a class="btn" href="/api/v1/sessions/export?id=${encodeURIComponent(s.id)}">WiGLE CSV</a>
+      </td>
     </tr>`).join('') : '<tr><td colspan="5" style="color:var(--muted)">No saved sessions yet.</td></tr>';
   } catch (e) {}
 }
@@ -972,6 +1197,9 @@ async function loadConfig() {
   document.getElementById('cfgWdUrl').value = d.wardrift_url || 'https://wardrift.net';
   document.getElementById('cfgWdLoginPath').value = d.wardrift_login_path || '/api/login';
   document.getElementById('cfgWdUploadPath').value = d.wardrift_upload_path || '/api/upload';
+  document.getElementById('cfgAtakHost').value = d.atak_host || '';
+  document.getElementById('cfgAtakPort').value = d.atak_port || 6969;
+  document.getElementById('cfgTgChat').value = d.telegram_chat_id || '';
 }
 
 async function saveConfig() {
@@ -979,14 +1207,199 @@ async function saveConfig() {
     device_name: document.getElementById('cfgDeviceName').value, wdgwars_url: document.getElementById('cfgWdgUrl').value,
     ntfy_url: document.getElementById('cfgNtfy').value, comoving_min_cells: parseInt(document.getElementById('cfgMinCells').value, 10) || 3,
     wardrift_username: document.getElementById('cfgWdUser').value, wardrift_url: document.getElementById('cfgWdUrl').value,
-    wardrift_login_path: document.getElementById('cfgWdLoginPath').value, wardrift_upload_path: document.getElementById('cfgWdUploadPath').value
+    wardrift_login_path: document.getElementById('cfgWdLoginPath').value, wardrift_upload_path: document.getElementById('cfgWdUploadPath').value,
+    atak_host: document.getElementById('cfgAtakHost').value.trim(),
+    atak_port: parseInt(document.getElementById('cfgAtakPort').value, 10) || 6969,
+    telegram_chat_id: document.getElementById('cfgTgChat').value.trim()
   };
   const wt = document.getElementById('cfgWigleToken').value.trim(); if (wt) body.wigle_auth_token = wt;
   const gt = document.getElementById('cfgWdgToken').value.trim(); if (gt) body.wdgwars_token = gt;
   const wp = document.getElementById('cfgWdPass').value; if (wp) body.wardrift_password = wp;
+  const dw = document.getElementById('cfgDiscord').value.trim(); if (dw) body.discord_webhook = dw;
+  const tt = document.getElementById('cfgTgToken').value.trim(); if (tt) body.telegram_bot_token = tt;
   const r = await fetch('/api/v1/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-  if (r.ok) { document.getElementById('cfgWigleToken').value = ''; document.getElementById('cfgWdgToken').value = ''; document.getElementById('cfgWdPass').value = ''; setMsg('Settings saved'); refreshStatus(); }
-  else setMsg('Save failed', true);
+  if (r.ok) {
+    ['cfgWigleToken','cfgWdgToken','cfgWdPass','cfgDiscord','cfgTgToken'].forEach(id => document.getElementById(id).value = '');
+    setMsg('Settings saved'); refreshStatus();
+  } else setMsg('Save failed', true);
+}
+
+async function sendTestNotify() {
+  setMsg('Sending test alert to configured channels...');
+  const r = await fetch('/api/v1/notify/test', { method: 'POST' });
+  const d = await r.json();
+  if (d.ok) setMsg('Test sent: ' + Object.entries(d.results).map(([k,v]) => `${k}=${v}`).join(' | '));
+  else setMsg(d.error || 'Test failed', true);
+}
+
+function populateOtaNodes() {
+  const sel = document.getElementById('otaNodeSelect');
+  if (!sel) return;
+  const opts = ['<option value="">Auto (first connected XIAO)</option>'];
+  (lastCompanions || []).filter(c => c.connected && c.last_remote_ip).forEach(c => {
+    opts.push(`<option value="${esc(c.last_remote_ip)}">${esc(c.node_id)} (${esc(c.last_remote_ip)})</option>`);
+  });
+  sel.innerHTML = opts.join('');
+}
+
+async function uploadXiaoOTA() {
+  const fileEl = document.getElementById('otaFile');
+  if (!fileEl.files || !fileEl.files.length) { setMsg('Select a XIAO firmware.bin file first', true); return; }
+  const ip = document.getElementById('otaNodeSelect').value;
+  setMsg('Uploading firmware to XIAO over Wi-Fi (do not unplug)...');
+  try {
+    const q = ip ? '?ip=' + encodeURIComponent(ip) : '';
+    const r = await fetch('/api/v1/companion/ota' + q, { method: 'POST', body: fileEl.files[0] });
+    const d = await r.json();
+    if (d.ok) setMsg(`XIAO OTA complete (${d.target}): ${d.response || 'rebooting...'}`);
+    else setMsg(d.error || 'OTA failed', true);
+  } catch (e) { setMsg('OTA error: ' + e.message, true); }
+}
+
+// --- RF Foxhunt / Geiger Counter ---
+function openGeiger(id) {
+  geigerTargetId = id;
+  geigerLastRssi = -95;
+  document.getElementById('geigerTitle').textContent = 'RF FOXHUNT // ' + id;
+  document.getElementById('geigerModal').classList.add('open');
+  pollGeiger();
+  if (geigerPollTimer) clearInterval(geigerPollTimer);
+  geigerPollTimer = setInterval(pollGeiger, 1200);
+  scheduleGeigerTick();
+}
+
+function closeGeiger() {
+  geigerTargetId = null;
+  document.getElementById('geigerModal').classList.remove('open');
+  if (geigerPollTimer) { clearInterval(geigerPollTimer); geigerPollTimer = null; }
+  if (geigerTickTimer) { clearTimeout(geigerTickTimer); geigerTickTimer = null; }
+}
+
+function toggleGeigerAudio() {
+  geigerSoundOn = !geigerSoundOn;
+  const b = document.getElementById('btnGeigerSound');
+  b.textContent = geigerSoundOn ? 'Geiger Audio: ON' : 'Geiger Audio: MUTED';
+  b.className = geigerSoundOn ? 'active' : '';
+}
+
+function scheduleGeigerTick() {
+  if (!geigerTargetId) return;
+  const clamped = Math.max(-95, Math.min(-35, geigerLastRssi));
+  const norm = (clamped + 95) / 60; // 0.0 (far) -> 1.0 (very close)
+  const delayMs = Math.round(1150 - norm * 1020); // 1150ms -> 130ms
+  if (geigerSoundOn) {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = 420 + norm * 980;
+      g.gain.value = 0.07;
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.045);
+    } catch (e) {}
+  }
+  geigerTickTimer = setTimeout(scheduleGeigerTick, delayMs);
+}
+
+async function pollGeiger() {
+  if (!geigerTargetId) return;
+  try {
+    const r = await fetch('/api/v1/hunt?id=' + encodeURIComponent(geigerTargetId));
+    if (!r.ok) return;
+    const d = await r.json();
+    const o = d.observation;
+    geigerLastRssi = o.rssi || -95;
+    document.getElementById('geigerSub').textContent = `${o.type} • ${o.name || '<hidden>'} • ${o.vendor || 'Unknown Vendor'}`;
+    document.getElementById('geigerRSSI').textContent = `${o.rssi} dBm`;
+    const pct = Math.max(4, Math.min(100, Math.round(((o.rssi + 100) / 65) * 100)));
+    document.getElementById('geigerBar').style.width = pct + '%';
+    const tr = document.getElementById('geigerTrend');
+    tr.className = 'badge ' + (d.trend || 'steady');
+    tr.textContent = d.trend === 'closer' ? 'GETTING CLOSER ↑' : (d.trend === 'away' ? 'MOVING AWAY ↓' : 'STEADY SIGNAL');
+    document.getElementById('geigerMeta').textContent = `Best: ${o.best_rssi} dBm • Seen ${o.seen_count}x • Last ${d.age_s}s ago`;
+    drawGeigerSparkline(d.history || []);
+  } catch (e) {}
+}
+
+function drawGeigerSparkline(hist) {
+  const c = document.getElementById('geigerCanvas');
+  const rect = c.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(260, Math.floor(rect.width)), H = 120;
+  c.width = W * dpr; c.height = H * dpr;
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#080c11'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#182636'; ctx.lineWidth = 1;
+  for (let y = 20; y < H; y += 25) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  if (!hist.length) return;
+  ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.5; ctx.beginPath();
+  hist.forEach((s, i) => {
+    const x = hist.length === 1 ? W / 2 : (i / (hist.length - 1)) * (W - 20) + 10;
+    const norm = Math.max(0, Math.min(1, (s.rssi + 100) / 65));
+    const y = H - 12 - norm * (H - 24);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+// --- Channel Congestion & Security Analytics ---
+async function refreshAnalytics() {
+  try {
+    const r = await fetch('/api/v1/analytics');
+    const d = await r.json();
+    const s = d.security || {};
+    document.getElementById('secWpa3').textContent = s.WPA3 || 0;
+    document.getElementById('secWpa2').textContent = s.WPA2 || 0;
+    document.getElementById('secWpa').textContent = s.WPA || 0;
+    document.getElementById('secWep').textContent = s.WEP || 0;
+    document.getElementById('secOpen').textContent = s.OPEN || 0;
+    document.getElementById('secHidden').textContent = s.HIDDEN || 0;
+    drawChannelChart(d.channels || []);
+
+    const sus = d.pineapple_suspects || [];
+    document.getElementById('pineappleBody').innerHTML = sus.length ? sus.map(p => `<tr>
+      <td><strong>${esc(p.bssid)}</strong></td>
+      <td style="color:var(--muted)">${esc(p.vendor || '--')}</td>
+      <td><span class="badge ${p.ssids.length >= 5 ? 'closer' : 'WIFI_PROBE'}">${p.ssids.length} SSIDs</span></td>
+      <td>${p.ssids.slice(0, 8).map(n => `<span class="tag-chip">${esc(n)}</span>`).join('')}</td>
+      <td>${p.rssi} dBm</td>
+      <td><button class="green" style="padding:2px 8px;font-size:0.74rem" onclick="openGeiger('${esc(p.bssid)}')">Hunt</button></td>
+    </tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted)">No multi-SSID Pineapple / Karma APs detected.</td></tr>';
+  } catch (e) {}
+}
+
+function drawChannelChart(channels) {
+  const c = document.getElementById('chanCanvas');
+  const rect = c.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(300, Math.floor(rect.width)), H = 220;
+  c.width = W * dpr; c.height = H * dpr;
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = '#080c11'; ctx.fillRect(0, 0, W, H);
+  if (!channels.length) {
+    ctx.fillStyle = '#8294aa'; ctx.font = '12px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('Waiting for Wi-Fi scan channel telemetry...', W / 2, H / 2);
+    return;
+  }
+  const maxC = Math.max(...channels.map(x => x.count), 1);
+  const padL = 16, padR = 16, padB = 34, padT = 22;
+  const bw = Math.max(10, Math.min(34, (W - padL - padR) / channels.length - 6));
+  const step = (W - padL - padR) / channels.length;
+  channels.forEach((ch, idx) => {
+    const h = ((ch.count / maxC) * (H - padB - padT));
+    const x = padL + idx * step + (step - bw) / 2;
+    const y = H - padB - h;
+    ctx.fillStyle = ch.band === '5GHz' ? '#a855f7' : '#38bdf8';
+    ctx.fillRect(x, y, bw, h);
+    ctx.fillStyle = '#dce6f2'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(String(ch.count), x + bw / 2, y - 5);
+    ctx.fillStyle = '#8294aa';
+    ctx.fillText('ch' + ch.channel, x + bw / 2, H - 14);
+  });
 }
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -995,7 +1408,7 @@ let splashDismissed = false;
 function dismissSplash() { if (splashDismissed) return; splashDismissed = true; const el = document.getElementById('splashScreen'); if (el) el.classList.add('hide'); }
 (function runSplashSequence() {
   const prog = document.getElementById('splashProg'), log = document.getElementById('splashLog');
-  [[25,'[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],[55,'[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],[82,'[OK] STARTING MULTI-XIAO MESH & NMEA GPS (:10110)...'],[100,'[READY] RAYSCOUT v0.4 ONLINE']].forEach(([pct, msg], idx) => {
+  [[25,'[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],[55,'[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],[82,'[OK] STARTING MULTI-XIAO MESH, ATAK & GEIGER ENGINE...'],[100,'[READY] RAYSCOUT v0.5 ONLINE']].forEach(([pct, msg], idx) => {
     setTimeout(() => { if (prog) prog.style.width = pct + '%'; if (log) log.textContent = msg; }, idx * 350);
   });
   setTimeout(dismissSplash, 1700);
@@ -1007,6 +1420,7 @@ setInterval(() => {
   if (activeTab === 'map') refreshMap();
   if (activeTab === 'sessions') refreshSessions();
   if (activeTab === 'trackers') refreshTrackersAndProbes();
+  if (activeTab === 'analytics') refreshAnalytics();
 }, 3000);
 </script>
 </body>

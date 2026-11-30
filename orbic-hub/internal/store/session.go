@@ -247,6 +247,114 @@ func (s *SessionStore) Load(sessionID string) ([]model.Observation, []model.Aler
 	return obsList, alerts, nil
 }
 
+// LoadReplay reads a saved session along with a chronological GPS track for map replay & heatmap visualization.
+func (s *SessionStore) LoadReplay(sessionID string) (model.SessionReplay, error) {
+	rep := model.SessionReplay{SessionID: sessionID}
+	if s == nil {
+		return rep, nil
+	}
+	if !isSafeSessionID(sessionID) {
+		return rep, fmt.Errorf("invalid session id")
+	}
+	f, err := os.Open(s.sessionPath(sessionID))
+	if err != nil {
+		return rep, err
+	}
+	defer f.Close()
+
+	obsMap := make(map[string]*model.Observation)
+	var alerts []model.Alert
+	var track []model.GPSFix
+
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 512*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var rec journalRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			continue
+		}
+		switch rec.Kind {
+		case "obs":
+			if rec.Obs == nil {
+				continue
+			}
+			o := rec.Obs
+			if o.GPS != nil && o.GPS.Valid {
+				if len(track) == 0 || track[len(track)-1].Latitude != o.GPS.Latitude || track[len(track)-1].Longitude != o.GPS.Longitude {
+					track = append(track, *o.GPS)
+				}
+			}
+			key := string(o.Type) + "|" + o.ID
+			if ex, ok := obsMap[key]; ok {
+				ex.LastSeen = o.LastSeen
+				ex.SeenCount++
+				ex.RSSI = o.RSSI
+				if o.RSSI > ex.BestRSSI || ex.BestRSSI == 0 {
+					ex.BestRSSI = o.RSSI
+					if o.GPS != nil && o.GPS.Valid {
+						ex.GPS = o.GPS
+					}
+				}
+				if o.Name != "" && ex.Name == "" {
+					ex.Name = o.Name
+				}
+				if o.RemoteID != nil {
+					ex.RemoteID = o.RemoteID
+				}
+			} else {
+				cp := *o
+				if cp.SeenCount == 0 {
+					cp.SeenCount = 1
+				}
+				obsMap[key] = &cp
+			}
+		case "alert":
+			if rec.Alert != nil {
+				alerts = append(alerts, *rec.Alert)
+			}
+		}
+	}
+
+	obsList := make([]model.Observation, 0, len(obsMap))
+	for _, o := range obsMap {
+		if o.GPS != nil && o.GPS.Valid {
+			obsList = append(obsList, *o)
+		}
+	}
+	sort.Slice(obsList, func(i, j int) bool { return obsList[i].LastSeen.After(obsList[j].LastSeen) })
+	if len(obsList) > 600 {
+		obsList = obsList[:600]
+	}
+	if len(track) > 500 {
+		step := len(track) / 500
+		if step < 1 {
+			step = 1
+		}
+		sampled := make([]model.GPSFix, 0, 502)
+		for i := 0; i < len(track); i += step {
+			sampled = append(sampled, track[i])
+		}
+		if sampled[len(sampled)-1] != track[len(track)-1] {
+			sampled = append(sampled, track[len(track)-1])
+		}
+		track = sampled
+	}
+	for i, j := 0, len(alerts)-1; i < j; i, j = i+1, j-1 {
+		alerts[i], alerts[j] = alerts[j], alerts[i]
+	}
+	if len(alerts) > 100 {
+		alerts = alerts[:100]
+	}
+	rep.Track = track
+	rep.Observations = obsList
+	rep.Alerts = alerts
+	return rep, nil
+}
+
 // List returns all saved sessions newest-first.
 func (s *SessionStore) List() []model.SessionInfo {
 	if s == nil {

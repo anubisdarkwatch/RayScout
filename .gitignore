@@ -4,4 +4,6 @@ config.json
 orbic-hub/cmd/installer/payload/
 xiao-sensor/.pio/
 xiao-sensor/include/secrets.h
+tab5-hud/.pio/
+tab5-hud/include/secrets.h
 *.exe
