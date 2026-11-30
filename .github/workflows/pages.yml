@@ -25,12 +25,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install PlatformIO and build merged XIAO & T-Deck factory images
+      - name: Install PlatformIO and build merged XIAO, T-Deck & Tab5 factory images
         run: |
           pip install platformio
           pio run -d xiao-sensor -e xiao_esp32s3
           pio run -d xiao-sensor -e xiao_esp32s3_sx1262
           pio run -d tdeck-cyberdeck -e tdeck_plus
+          pio run -d tab5-hud -e m5stack_tab5
 
       - name: Assemble GitHub Pages static site
         run: |
@@ -40,6 +41,7 @@ jobs:
           cp xiao-sensor/.pio/build/xiao_esp32s3/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-factory.bin
           cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-sx1262-factory.bin
           cp tdeck-cyberdeck/.pio/build/tdeck_plus/firmware-factory.bin _site/firmware/rayscout-tdeck-plus-factory.bin
+          cp tab5-hud/.pio/build/m5stack_tab5/firmware-factory.bin _site/firmware/rayscout-m5stack-tab5-factory.bin
           ls -lh _site/ _site/firmware/
 
       - uses: actions/configure-pages@v5

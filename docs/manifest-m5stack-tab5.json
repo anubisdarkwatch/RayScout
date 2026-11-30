@@ -1,0 +1,16 @@
+{
+  "name": "RayScout — M5Stack Tab5 (5\" 1280×720 Tactical HUD)",
+  "version": "0.6.2",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-P4",
+      "parts": [
+        {
+          "path": "firmware/rayscout-m5stack-tab5-factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

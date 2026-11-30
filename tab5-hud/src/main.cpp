@@ -569,6 +569,11 @@ void setup() {
   M5.Display.setRotation(1); // Landscape 1280x720 on Tab5 (or 320x240 on CoreS3)
   M5.Speaker.setVolume(160);
 
+#ifdef RAYSCOUT_TAB5
+  // M5Stack Tab5 ESP32-P4 -> ESP32-C6 Wi-Fi 6 co-processor SDIO2 pin mapping
+  WiFi.setPins(12, 13, 11, 10, 9, 8, 15);
+#endif
+
   loadConfig();
   int W = M5.Display.width(), H = M5.Display.height();
   M5.Display.fillScreen(COL_BG);

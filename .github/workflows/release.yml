@@ -45,15 +45,17 @@ jobs:
           CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-linux-amd64 ./cmd/installer
           CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-darwin-arm64 ./cmd/installer
 
-      - name: Build pre-compiled XIAO ESP32-S3, Wio-SX1262 & LilyGO T-Deck Plus binaries
+      - name: Build pre-compiled XIAO, Wio-SX1262, T-Deck Plus & M5Stack Tab5 binaries
         run: |
           pip install platformio
           pio run -d xiao-sensor -e xiao_esp32s3
           pio run -d xiao-sensor -e xiao_esp32s3_sx1262
           pio run -d tdeck-cyberdeck -e tdeck_plus
+          pio run -d tab5-hud -e m5stack_tab5
           cp xiao-sensor/.pio/build/xiao_esp32s3/firmware-factory.bin dist/rayscout-xiao-esp32s3-factory.bin
           cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin dist/rayscout-xiao-esp32s3-sx1262-factory.bin
           cp tdeck-cyberdeck/.pio/build/tdeck_plus/firmware-factory.bin dist/rayscout-tdeck-plus-factory.bin
+          cp tab5-hud/.pio/build/m5stack_tab5/firmware-factory.bin dist/rayscout-m5stack-tab5-factory.bin
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -67,4 +69,5 @@ jobs:
             dist/rayscout-xiao-esp32s3-factory.bin
             dist/rayscout-xiao-esp32s3-sx1262-factory.bin
             dist/rayscout-tdeck-plus-factory.bin
+            dist/rayscout-m5stack-tab5-factory.bin
             hardware/3d-print/orbic-xiao-mount.stl

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout Web Flasher // XIAO ESP32-S3, LilyGO T-Deck Plus &amp; Orbic RC400L</title>
+<title>RayScout Web Flasher // XIAO, T-Deck Plus, M5Stack Tab5 &amp; Orbic</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b0f14' stroke='%2338bdf8' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%231d354d' stroke-width='2'/%3E%3Cpath d='M32 32 L32 8 A24 24 0 0 1 53 20 Z' fill='%2338bdf8' fill-opacity='0.35'/%3E%3Cline x1='32' y1='32' x2='53' y2='20' stroke='%2322c55e' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2322c55e'/%3E%3C/svg%3E">
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 <style>
@@ -103,13 +103,12 @@
   <div class="hero">
     <img src="rayscout-logo.jpg" alt="RayScout Logo" onerror="this.style.display='none'">
     <h1>RAY<span>SCOUT</span> WEB FLASHER</h1>
-    <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, &amp; <strong>LilyGO T-Deck Plus</strong> companion devices — zero PlatformIO, zero drivers, zero command line.</p>
+    <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, <strong>LilyGO T-Deck Plus</strong>, &amp; <strong>M5Stack Tab5</strong> — zero PlatformIO, zero drivers, zero command line.</p>
     <div class="pill-row">
-      <span class="pill ok">v0.6.0 • Works in Chrome &amp; Edge (Web Serial)</span>
-      <span class="pill">NEW: LilyGO T-Deck Plus Pocket Cyberdeck</span>
-      <span class="pill">Wi-Fi OTA Updates &amp; Pocket LoRa Pager Role</span>
-      <span class="pill">Multi-XIAO Roles &amp; Auto-Detect OLED HUD</span>
-      <span class="pill">Captive-Portal Wi-Fi Setup Built-In</span>
+      <span class="pill ok">v0.6.2 • Works in Chrome &amp; Edge (Web Serial)</span>
+      <span class="pill">M5Stack Tab5 5&Prime; 720p HUD</span>
+      <span class="pill">LilyGO T-Deck Plus Cyberdeck</span>
+      <span class="pill">Multi-XIAO + LoRa Pager + OLED HUD</span>
       <span class="pill">Pairs Automatically with Orbic RC400L</span>
     </div>
   </div>
@@ -173,6 +172,26 @@
       <div>
         <esp-web-install-button manifest="manifest-tdeck-plus.json">
           <button slot="activate" class="flash-btn" style="border-color:var(--purple);background:linear-gradient(135deg,#4c1d95,#6b21a8)">Flash LilyGO T-Deck / T-Deck Plus</button>
+          <div slot="unsupported" class="unsupported">Your browser does not support Web Serial. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on desktop.</div>
+        </esp-web-install-button>
+      </div>
+    </div>
+
+    <!-- Card 4: M5Stack Tab5 (5" 1280x720 ESP32-P4 HUD) -->
+    <div class="card featured" style="border-color:#0369a1;box-shadow:0 0 24px rgba(56,189,248,0.12)">
+      <div>
+        <span class="badge ble">Car-Dash / Handheld • 5&Prime; 720p</span>
+        <h2>M5Stack Tab5 (ESP32-P4 HUD)</h2>
+        <ul>
+          <li><strong>5&Prime; 1280&times;720 IPS Multi-Touch:</strong> Giant EFF Rayhunter Sentinel banner + concentric RF Radar + 6 big telemetry tiles</li>
+          <li><strong>1W Speaker Geiger Counter:</strong> Tap any AirTag, Tile, Drone, or Alert to lock RF Foxhunt with live speaker Geiger clicks</li>
+          <li><strong>ESP32-C6 Wi-Fi 6 Ready:</strong> Pre-configured Tab5 SDIO2 Wi-Fi pins + zero-code <code>RayScout-Tab5-Setup</code> portal</li>
+          <li><strong>Battery Readout:</strong> Displays both Orbic RC400L and Tab5 NP-F550 battery percentages live</li>
+        </ul>
+      </div>
+      <div>
+        <esp-web-install-button manifest="manifest-m5stack-tab5.json">
+          <button slot="activate" class="flash-btn">Flash M5Stack Tab5 (5&Prime; 720p HUD)</button>
           <div slot="unsupported" class="unsupported">Your browser does not support Web Serial. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on desktop.</div>
         </esp-web-install-button>
       </div>
