@@ -6,8 +6,7 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ST7789.h>
+#include <LovyanGFX.hpp>
 #include <RadioLib.h>
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
@@ -16,6 +15,63 @@
 #include <math.h>
 
 #include "config.h"
+
+// Official LilyGO T-Deck / T-Deck Plus LovyanGFX ST7789 Display Driver (SPI2, shared with SX1262 & SD)
+class LGFX_TDeck : public lgfx::LGFX_Device {
+  lgfx::Bus_SPI      _bus;
+  lgfx::Light_PWM    _light;
+  lgfx::Panel_ST7789 _panel;
+public:
+  LGFX_TDeck() {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host   = SPI2_HOST;
+      cfg.spi_mode   = 0;
+      cfg.freq_write = 40000000;
+      cfg.freq_read  = 16000000;
+      cfg.spi_3wire  = false;
+      cfg.use_lock   = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk   = TDECK_SPI_SCK;   // 40
+      cfg.pin_mosi   = TDECK_SPI_MOSI;  // 41
+      cfg.pin_miso   = TDECK_SPI_MISO;  // 38
+      cfg.pin_dc     = TDECK_TFT_DC;    // 11
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _light.config();
+      cfg.pin_bl      = TDECK_TFT_BL;   // 42
+      cfg.invert      = false;
+      cfg.freq        = 12000;
+      cfg.pwm_channel = 7;
+      _light.config(cfg);
+      _panel.setLight(&_light);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs           = TDECK_TFT_CS;  // 12
+      cfg.pin_rst          = -1;
+      cfg.pin_busy         = -1;
+      cfg.panel_width      = 240;
+      cfg.panel_height     = 320;
+      cfg.memory_width     = 240;
+      cfg.memory_height    = 320;
+      cfg.offset_x         = 0;
+      cfg.offset_y         = 0;
+      cfg.offset_rotation  = 0;
+      cfg.dummy_read_pixel = 8;
+      cfg.dummy_read_bits  = 1;
+      cfg.readable         = true;
+      cfg.invert           = true;
+      cfg.rgb_order        = false;
+      cfg.dlen_16bit       = false;
+      cfg.bus_shared       = true;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+};
 
 // RayScout Tactical Dark Palette (RGB565)
 static const uint16_t C_BG     = 0x0861; // #0b0f14
@@ -51,8 +107,8 @@ struct AlertRow { String id, sev, title, detail, devId; };
 struct TrackerRow { String id, kind, trend; int rssi = -90, best = -90; long durS = 0; };
 struct PagerMsg { String text; float rssi = 0, snr = 0; uint32_t ageMs = 0; };
 
-// Hardware instances (shared SPI bus: SCK=40, MISO=38, MOSI=41)
-static Adafruit_ST7789 g_tft(&SPI, TDECK_TFT_CS, TDECK_TFT_DC, TDECK_TFT_RST);
+// Hardware instances (shared SPI2 bus: SCK=40, MISO=38, MOSI=41)
+static LGFX_TDeck g_tft;
 static SX1262 g_lora = new Module(TDECK_LORA_CS, TDECK_LORA_DIO1, TDECK_LORA_RST, TDECK_LORA_BUSY, SPI);
 static TinyGPSPlus g_gps;
 static Preferences g_prefs;
@@ -105,9 +161,9 @@ static int readBatteryPct() {
 }
 
 static void applyBacklight() {
-  const uint8_t tftDuty[3] = {55, 145, 255};
+  const uint8_t tftDuty[3] = {75, 165, 255};
   const uint8_t kbDuty[3]  = {0, 60, 180};
-  analogWrite(TDECK_TFT_BL, tftDuty[g_brightLevel % 3]);
+  g_tft.setBrightness(tftDuty[g_brightLevel % 3]);
   Wire.beginTransmission(TDECK_KB_ADDR);
   Wire.write((uint8_t)0x01); // T-Deck ESP32-C3 keyboard backlight command
   Wire.write(kbDuty[g_brightLevel % 3]);
@@ -325,6 +381,8 @@ static void runSetupMode() {
 
   auto drawSetup = [&]() {
     digitalWrite(TDECK_LORA_CS, HIGH);
+    digitalWrite(TDECK_SD_CS, HIGH);
+    g_tft.startWrite();
     g_tft.fillScreen(C_BG);
     g_tft.fillRect(0, 0, 320, 26, C_PANEL);
     g_tft.setTextColor(C_ACCENT);
@@ -360,6 +418,7 @@ static void runSetupMode() {
     g_tft.setTextColor(C_MUTED);
     g_tft.setCursor(8, 204);
     g_tft.print("Tip: Backspace deletes. Click trackball or Enter to confirm.");
+    g_tft.endWrite();
   };
 
   auto sendWeb = [&]() {
@@ -580,7 +639,7 @@ static void pollOrbicHub() {
 static void drawScreen() {
   digitalWrite(TDECK_LORA_CS, HIGH);
   digitalWrite(TDECK_SD_CS, HIGH);
-
+  g_tft.startWrite();
   g_tft.fillScreen(C_BG);
 
   // Header bar (22px)
@@ -627,6 +686,7 @@ static void drawScreen() {
         y += 34;
       }
     }
+    g_tft.endWrite();
     g_dirty = false;
     return;
   }
@@ -749,6 +809,7 @@ static void drawScreen() {
     g_tft.setCursor(i * 80 + 16, 223);
     g_tft.print(tabs[i]);
   }
+  g_tft.endWrite();
   g_dirty = false;
 }
 
@@ -820,9 +881,8 @@ void setup() {
   Wire.begin(TDECK_I2C_SDA, TDECK_I2C_SCL);
   SPI.begin(TDECK_SPI_SCK, TDECK_SPI_MISO, TDECK_SPI_MOSI);
 
-  g_tft.init(240, 320);
+  g_tft.init();
   g_tft.setRotation(1);
-  g_tft.invertDisplay(true);
   applyBacklight();
 
   // Boot splash
