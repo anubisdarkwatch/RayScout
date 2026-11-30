@@ -24,7 +24,8 @@ case "$1" in
       exit 0
     fi
     start-stop-daemon -S -b --make-pidfile --pidfile "$PIDFILE" \
-      --startas /bin/sh -- -c "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec $DAEMON $ARGS >> $LOGFILE 2>&1"
+      --startas /bin/sh -- -c "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec $DAEMON $ARGS </dev/null >> $LOGFILE 2>&1"
+    sleep 1
     echo "rayscout started"
     ;;
   stop)

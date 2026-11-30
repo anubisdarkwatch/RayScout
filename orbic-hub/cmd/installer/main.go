@@ -189,7 +189,11 @@ func ensureDevice(adbPath string) bool {
 }
 
 func checkRemoteRunning(adbPath, name string) bool {
-	out, err := runADB(adbPath, "shell", fmt.Sprintf("ps | grep %s | grep -v grep", name))
+	if len(name) < 2 {
+		return false
+	}
+	pattern := fmt.Sprintf("[%c]%s", name[0], name[1:])
+	out, err := runADB(adbPath, "shell", fmt.Sprintf("ps | grep '%s'", pattern))
 	return err == nil && strings.Contains(out, name)
 }
 
@@ -209,41 +213,59 @@ func detectRootMode(adbPath string) string {
 	return "none"
 }
 
-// runRootShell executes a shell command as root and returns real exit status.
+// parseRCOutput extracts the true remote exit code from our "__RC__<code>" marker.
+// Legacy adbd on Qualcomm MDM9207 / Linux 3.18 always returns host exit code 0!
+func parseRCOutput(out string) (string, int) {
+	lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
+	var clean []string
+	rc := -1
+	for _, l := range lines {
+		trimmed := strings.TrimSpace(l)
+		if strings.HasPrefix(trimmed, "__RC__") {
+			codeStr := strings.TrimSpace(strings.TrimPrefix(trimmed, "__RC__"))
+			if codeStr == "0" {
+				rc = 0
+			} else {
+				rc = 1
+			}
+			continue
+		}
+		clean = append(clean, l)
+	}
+	if rc == -1 {
+		rc = 1
+	}
+	return strings.TrimSpace(strings.Join(clean, "\n")), rc
+}
+
+// runRootShell executes a shell command as root and returns real remote exit status
+// across direct uid=0, EFF Rayhunter /bin/rootshell, and DagShell port 24.
 func runRootShell(adbPath, rootMode, cmd string) (string, error) {
+	var rawOut string
+	var err error
+
 	switch rootMode {
 	case "direct":
-		return runADB(adbPath, "shell", cmd)
+		rawOut, err = runADB(adbPath, "shell", fmt.Sprintf("%s; echo __RC__$?", cmd))
 	case "rootshell":
 		escaped := strings.ReplaceAll(cmd, `'`, `'\''`)
-		return runADB(adbPath, "shell", fmt.Sprintf("/bin/rootshell -c '%s'", escaped))
+		rawOut, err = runADB(adbPath, "shell", fmt.Sprintf("/bin/rootshell -c '%s; echo __RC__$?'", escaped))
 	case "nc24":
 		escaped := strings.ReplaceAll(cmd, `'`, `'\''`)
 		wrapped := fmt.Sprintf("printf '%%s\\necho __RC__$?\\nexit\\n' '%s' | busybox nc 127.0.0.1 24", escaped)
-		out, err := runADB(adbPath, "shell", wrapped)
-		if err != nil {
-			return out, err
-		}
-		lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
-		var clean []string
-		rc := 0
-		for _, l := range lines {
-			if strings.HasPrefix(l, "__RC__") {
-				if strings.TrimSpace(strings.TrimPrefix(l, "__RC__")) != "0" {
-					rc = 1
-				}
-				continue
-			}
-			clean = append(clean, l)
-		}
-		joined := strings.TrimSpace(strings.Join(clean, "\n"))
-		if rc != 0 {
-			return joined, fmt.Errorf("remote command failed (rc=%d): %s", rc, joined)
-		}
-		return joined, nil
+		rawOut, err = runADB(adbPath, "shell", wrapped)
 	default:
 		return "", fmt.Errorf("no root access method available")
 	}
+
+	if err != nil {
+		return rawOut, err
+	}
+	cleaned, rc := parseRCOutput(rawOut)
+	if rc != 0 {
+		return cleaned, fmt.Errorf("remote command failed (rc=%d): %s", rc, cleaned)
+	}
+	return cleaned, nil
 }
 
 func pushAsRoot(adbPath, rootMode, localPath, remotePath string) error {
@@ -257,7 +279,7 @@ func pushAsRoot(adbPath, rootMode, localPath, remotePath string) error {
 	if out, err := runADB(adbPath, "push", localPath, tmpRemote); err != nil {
 		return fmt.Errorf("stage push failed: %v (%s)", err, out)
 	}
-	if out, err := runRootShell(adbPath, rootMode, fmt.Sprintf("mv -f '%s' '%s'", tmpRemote, remotePath)); err != nil {
+	if out, err := runRootShell(adbPath, rootMode, fmt.Sprintf("mv -f %s %s", tmpRemote, remotePath)); err != nil {
 		return fmt.Errorf("root move failed: %v (%s)", err, out)
 	}
 	return nil
@@ -305,17 +327,20 @@ func installRayScout(adbPath string, persistent bool) error {
 	}
 
 	fmt.Println("[2/5] Stopping any previous RayScout process...")
-	_, _ = runRootShell(adbPath, rootMode, "/etc/init.d/rayscout_daemon stop 2>/dev/null || killall rayscout 2>/dev/null || true")
+	_, _ = runRootShell(adbPath, rootMode, "/data/rayscout/rayscout_daemon stop 2>/dev/null || /etc/init.d/rayscout_daemon stop 2>/dev/null || killall rayscout 2>/dev/null || true")
 
-	fmt.Println("[3/5] Uploading RayScout ARMv7 binary and signature rules...")
+	fmt.Println("[3/5] Uploading RayScout ARMv7 binary, runner script, and signature rules...")
 	if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "rayscout-linux-armv7"), "/data/rayscout/rayscout"); err != nil {
 		return fmt.Errorf("push binary failed: %w", err)
+	}
+	if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "rayscout_daemon"), "/data/rayscout/rayscout_daemon"); err != nil {
+		return fmt.Errorf("push daemon script failed: %w", err)
 	}
 	if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "rules.json"), "/data/rayscout/rules.json"); err != nil {
 		return fmt.Errorf("push rules failed: %w", err)
 	}
 
-	// Preserve existing user config.json (WiGLE/WDGWars tokens!) on upgrades.
+	// Preserve existing user config.json (WiGLE/WDGWars/Wardrift credentials!) on upgrades.
 	if _, err := runRootShell(adbPath, rootMode, "test -f /data/rayscout/config.json"); err != nil {
 		if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "config.example.json"), "/data/rayscout/config.json"); err != nil {
 			return fmt.Errorf("push default config failed: %w", err)
@@ -324,7 +349,7 @@ func installRayScout(adbPath string, persistent bool) error {
 		fmt.Println("      Existing config.json detected — keeping your saved tokens & settings.")
 	}
 
-	if _, err := runRootShell(adbPath, rootMode, "chmod +x /data/rayscout/rayscout"); err != nil {
+	if _, err := runRootShell(adbPath, rootMode, "chmod 755 /data/rayscout/rayscout /data/rayscout/rayscout_daemon"); err != nil {
 		return fmt.Errorf("chmod failed: %w", err)
 	}
 
@@ -349,14 +374,15 @@ func installRayScout(adbPath string, persistent bool) error {
 		}
 	} else {
 		fmt.Println("[4/5] Skipping persistent boot script (temporary test mode)...")
-		fmt.Println("[5/5] Opening firewall ports and starting RayScout in background...")
-		_, _ = runRootShell(adbPath, rootMode, "iptables -C INPUT -p tcp --dport 8090 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 8090 -j ACCEPT; iptables -C INPUT -p tcp --dport 10110 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 10110 -j ACCEPT; iptables -C INPUT -p udp --dport 10110 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 10110 -j ACCEPT")
-		_, _ = runRootShell(adbPath, rootMode, "start-stop-daemon -S -b --make-pidfile --pidfile /tmp/rayscout.pid --startas /bin/sh -- -c 'export PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec /data/rayscout/rayscout -config /data/rayscout/config.json >> /data/rayscout/rayscout.log 2>&1'")
+		fmt.Println("[5/5] Opening firewall ports and starting RayScout...")
+		if out, err := runRootShell(adbPath, rootMode, "/data/rayscout/rayscout_daemon start"); err != nil {
+			return fmt.Errorf("start failed: %v (%s)", err, out)
+		}
 	}
 
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(1800 * time.Millisecond)
 	if !checkRemoteRunning(adbPath, "rayscout") {
-		logs, _ := runRootShell(adbPath, rootMode, "tail -n 20 /data/rayscout/rayscout.log 2>/dev/null")
+		logs, _ := runRootShell(adbPath, rootMode, "tail -n 25 /data/rayscout/rayscout.log 2>/dev/null")
 		return fmt.Errorf("process did not stay running. Logs:\n%s", logs)
 	}
 	return nil

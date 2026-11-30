@@ -36,6 +36,8 @@ func main() {
 		return
 	}
 
+	ensureAndroidNetGroups()
+
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		log.Fatalf("failed to load config %s: %v", *cfgPath, err)
