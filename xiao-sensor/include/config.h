@@ -18,7 +18,11 @@
 #endif
 
 #ifndef NODE_ID
-#define NODE_ID "xiao-s3-sensor"
+  #ifdef ENABLE_LORA_SX1262
+    #define NODE_ID "xiao-s3-sx1262"
+  #else
+    #define NODE_ID "xiao-s3-scanner"
+  #endif
 #endif
 
 // --- Captive Portal Setup AP (launches automatically if Orbic AP unreachable) ---
