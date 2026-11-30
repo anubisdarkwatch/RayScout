@@ -4,6 +4,11 @@
 
 <h1 align="center">RayScout</h1>
 
+<p align="center">
+  <a href="https://anubisdarkwatch.github.io/RayScout/"><strong>⚡ Open One-Click XIAO ESP32-S3 Web Flasher</strong></a> &nbsp;•&nbsp;
+  <a href="https://github.com/anubisdarkwatch/RayScout/releases/latest"><strong>📦 Download Orbic One-Click Installer</strong></a>
+</p>
+
 **Turn your EFF Rayhunter Orbic RC400L hotspot into a pocketable RF situational awareness, counter-surveillance, and multi-band wardriving rig — with zero Linux commands required to install.**
 
 RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/EFForg/rayhunter) (and optionally [**DagShell**](https://github.com/dagnazty/DagShell)) on the Orbic RC400L. It works **100% standalone** out of the box for dual-band Wi-Fi, cellular monitoring, and wardriving, and automatically expands to **BLE 5.0, 2.4 GHz Wi-Fi probe/deauth sniffing, and 915 MHz LoRa** the moment you power on an optional **Seeed Studio XIAO ESP32-S3** or **Wio-SX1262** companion board.

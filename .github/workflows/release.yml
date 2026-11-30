@@ -51,8 +51,8 @@ jobs:
           pip install platformio
           pio run -e xiao_esp32s3
           pio run -e xiao_esp32s3_sx1262
-          cp .pio/build/xiao_esp32s3/firmware.bin ../dist/rayscout-xiao-esp32s3.bin
-          cp .pio/build/xiao_esp32s3_sx1262/firmware.bin ../dist/rayscout-xiao-esp32s3-sx1262.bin
+          cp .pio/build/xiao_esp32s3/firmware-factory.bin ../dist/rayscout-xiao-esp32s3-factory.bin
+          cp .pio/build/xiao_esp32s3_sx1262/firmware-factory.bin ../dist/rayscout-xiao-esp32s3-sx1262-factory.bin
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -63,5 +63,5 @@ jobs:
             dist/RayScout-Installer-linux-amd64
             dist/RayScout-Installer-darwin-arm64
             dist/rayscout-linux-armv7
-            dist/rayscout-xiao-esp32s3.bin
-            dist/rayscout-xiao-esp32s3-sx1262.bin
+            dist/rayscout-xiao-esp32s3-factory.bin
+            dist/rayscout-xiao-esp32s3-sx1262-factory.bin

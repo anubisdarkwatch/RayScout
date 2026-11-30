@@ -1,0 +1,59 @@
+name: Deploy Web Flasher (GitHub Pages)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-pages:
+    name: Build XIAO Factory Binaries & Web Flasher Site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PlatformIO and build merged XIAO factory images
+        working-directory: xiao-sensor
+        run: |
+          pip install platformio
+          pio run -e xiao_esp32s3
+          pio run -e xiao_esp32s3_sx1262
+
+      - name: Assemble GitHub Pages static site
+        run: |
+          mkdir -p _site/firmware
+          cp -r docs/* _site/
+          cp assets/rayscout-logo.jpg _site/rayscout-logo.jpg
+          cp xiao-sensor/.pio/build/xiao_esp32s3/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-factory.bin
+          cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-sx1262-factory.bin
+          ls -lh _site/ _site/firmware/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-pages
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -54,6 +54,7 @@ func main() {
 		fmt.Println("  [3] Open Dashboards Over USB (No Wi-Fi switch needed -> localhost:8090 & :8080)")
 		fmt.Println("  [4] View Live RayScout Logs (Troubleshooting)")
 		fmt.Println("  [5] Uninstall RayScout (Leaves EFF Rayhunter untouched)")
+		fmt.Println("  [6] Flash XIAO ESP32-S3 / Wio-SX1262 (Opens Browser Web Flasher)")
 		fmt.Println("  [R] Rescan USB Connection")
 		fmt.Println("  [Q] Quit")
 		fmt.Print("\nSelection > ")
@@ -107,6 +108,11 @@ func main() {
 			} else {
 				fmt.Println("\n[SUCCESS] RayScout removed. EFF Rayhunter was left untouched.")
 			}
+		case "6":
+			url := "https://anubisdarkwatch.github.io/RayScout/"
+			fmt.Printf("\nOpening RayScout XIAO ESP32-S3 Web Flasher in your browser: %s\n", url)
+			fmt.Println("(Use Chrome or Edge, plug in your XIAO via USB-C, and click Flash!)")
+			openBrowser(url)
 		case "R", "":
 			continue
 		case "Q":
