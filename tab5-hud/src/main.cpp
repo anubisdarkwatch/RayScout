@@ -241,7 +241,7 @@ static void pollOrbicHub() {
 
   if (g_scr == SCR_HOME || g_scr == SCR_ALERTS) {
     JsonDocument ad;
-    if (httpGetJson("/api/v1/alerts", ad)) {
+    if (httpGetJson("/api/v1/alerts?limit=8", ad)) {
       g_alerts.clear();
       for (JsonObject a : ad.as<JsonArray>()) {
         if (g_alerts.size() >= 8) break;
@@ -435,12 +435,12 @@ static void drawHomeScreen(int W, int H, int railW, int topH) {
   g_canvas.setTextDatum(TR_DATUM);
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font0));
   g_canvas.setTextColor(g_st.rhRecording ? C_GREEN : C_MUTED, C_BG);
-  g_canvas.drawString(g_st.rhRecording ? "EFF RAYHUNTER • LIVE REC" : "EFF RAYHUNTER", W - pad, topH + (hd ? 18 : 6));
+  g_canvas.drawString(g_st.rhRecording ? "EFF RAYHUNTER | LIVE REC" : "EFF RAYHUNTER", W - pad, topH + (hd ? 18 : 6));
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0));
   g_canvas.setTextColor(C_MUTED, C_BG);
   g_canvas.drawString("Orbic: " + (g_st.rhBatt >= 0 ? String(g_st.rhBatt) + "%" : "--") +
-                        "  •  XIAO: " + String(g_st.xiaoCount) +
-                        "  •  " + String(g_st.driveMiles, 1) + " mi  •  " + String(g_st.netPerMin, 0) + "/min",
+                        " | XIAO: " + String(g_st.xiaoCount) +
+                        " | " + String(g_st.driveMiles, 1) + " mi | " + String(g_st.netPerMin, 0) + "/min",
                         W - pad, topH + (hd ? 56 : 20));
   g_canvas.setTextDatum(TL_DATUM);
 
@@ -625,7 +625,7 @@ static void drawNodesScreen(int W, int H, int railW, int topH) {
       g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2)); g_canvas.setTextColor(C_TEXT, C_CARD);
       g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 12 : 3)); g_canvas.print(t.kind + "  " + t.id);
       g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0)); g_canvas.setTextColor(tc, C_CARD);
-      g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 46 : 20)); g_canvas.printf("%d dBm (best %d)  [%s]  •  Tap to Geiger Hunt ->", t.rssi, t.bestRssi, t.trend.c_str());
+      g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 46 : 20)); g_canvas.printf("%d dBm (best %d) [%s] | Tap to Hunt ->", t.rssi, t.bestRssi, t.trend.c_str());
       y += rowH + gap;
     }
   } else {
@@ -638,7 +638,7 @@ static void drawNodesScreen(int W, int H, int railW, int topH) {
       g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2)); g_canvas.setTextColor(C_TEXT, C_CARD);
       g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 12 : 3)); g_canvas.print((d.name.length() ? d.name : d.id).substring(0, 32));
       g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0)); g_canvas.setTextColor(C_MUTED, C_CARD);
-      g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 46 : 20)); g_canvas.print(d.type + " • " + d.id);
+      g_canvas.setCursor(x0 + (hd ? 54 : 22), y + (hd ? 46 : 20)); g_canvas.print(d.type + " | " + d.id);
       g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(C_TEAL, C_CARD);
       g_canvas.drawString(String(d.rssi) + " dBm", x0 + w - (hd ? 20 : 8), y + rowH / 2);
       g_canvas.setTextDatum(TL_DATUM);
@@ -781,7 +781,7 @@ static void drawQuickPanelScreen(int W, int H, int railW, int topH) {
   g_canvas.drawFastHLine(x0 + pad, fy - (hd ? 18 : 6), w - pad * 2, C_BORDER);
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0)); g_canvas.setTextColor(C_MUTED, C_RAIL);
   g_canvas.setCursor(x0 + pad, fy);
-  g_canvas.printf("RayScout OS v0.7 • Nodes: %d • Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
+  g_canvas.printf("RayScout OS v0.7 | Nodes: %d | Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
 }
 
 static void renderScreen() {

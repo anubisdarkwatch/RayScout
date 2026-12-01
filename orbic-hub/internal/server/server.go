@@ -324,7 +324,13 @@ func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.engine.Alerts())
+	alerts := s.engine.Alerts()
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v < len(alerts) {
+			alerts = alerts[:v]
+		}
+	}
+	writeJSON(w, http.StatusOK, alerts)
 }
 
 func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {

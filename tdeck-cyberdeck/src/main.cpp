@@ -664,7 +664,7 @@ static void pollOrbicHub() {
   // Always refresh alerts & trackers lightly for rail badges
   if (g_scr == SCR_HOME || g_scr == SCR_ALERTS) {
     JsonDocument ad;
-    if (httpGetJson("/api/v1/alerts", ad)) {
+    if (httpGetJson("/api/v1/alerts?limit=8", ad)) {
       g_alerts.clear();
       for (JsonObject a : ad.as<JsonArray>()) {
         if (g_alerts.size() >= 6) break;
@@ -934,9 +934,9 @@ static void drawHomeScreen() {
     bool ok = g_gps.location.isValid() && g_gps.location.age() < 10000;
     g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(ok ? C_GREEN : C_MUTED, C_CARD);
     g_canvas.setCursor(cx + 7, r2y + 23);
-    g_canvas.print(ok ? "Fix" : "Search");
+    g_canvas.print(ok ? "Fix" : "Scan");
     g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEXT, C_CARD);
-    g_canvas.setCursor(cx + 42, r2y + 27);
+    g_canvas.setCursor(cx + 46, r2y + 27);
     g_canvas.printf("%lu sat", (unsigned long)g_gps.satellites.value());
     g_canvas.setTextColor(C_MUTED, C_CARD);
     g_canvas.setCursor(cx + 7, r2y + 47);
@@ -1223,7 +1223,7 @@ static void drawQuickPanelScreen() {
   g_canvas.drawFastHLine(x0 + 4, 200, w - 8, C_BORDER);
   g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_RAIL);
   g_canvas.setCursor(x0 + 6, 208);
-  g_canvas.printf("RayScout OS v0.7 • Nodes: %d • Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
+  g_canvas.printf("RayScout OS v0.7 | Nodes: %d | Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
   g_canvas.setTextColor(C_TEAL, C_RAIL); g_canvas.setCursor(x0 + 6, 220);
   g_canvas.print("[1-6] Screens  [B] Bright  [P] Pager  [C] Wi-Fi");
 }
