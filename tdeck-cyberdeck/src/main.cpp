@@ -16,7 +16,12 @@
 
 #include "config.h"
 
-// Official LilyGO T-Deck / T-Deck Plus LovyanGFX ST7789 Display Driver (SPI2, shared with SX1262 & SD)
+// ============================================================================
+//  RayScout OS v0.7 — CAIRN-Inspired UI for LilyGO T-Deck & T-Deck Plus
+//  Left Icon Rail • Smooth Fonts • 6-Card Home Bento • Spectrum Waterfall
+//  Radar • Quick Panel Sliders • GT911 Touch + Trackball + QWERTY Keyboard
+// ============================================================================
+
 class LGFX_TDeck : public lgfx::LGFX_Device {
   lgfx::Bus_SPI      _bus;
   lgfx::Light_PWM    _light;
@@ -25,17 +30,17 @@ public:
   LGFX_TDeck() {
     {
       auto cfg = _bus.config();
-      cfg.spi_host   = SPI2_HOST;
-      cfg.spi_mode   = 0;
-      cfg.freq_write = 40000000;
-      cfg.freq_read  = 16000000;
-      cfg.spi_3wire  = false;
-      cfg.use_lock   = true;
+      cfg.spi_host    = SPI2_HOST;
+      cfg.spi_mode    = 0;
+      cfg.freq_write  = 40000000;
+      cfg.freq_read   = 16000000;
+      cfg.spi_3wire   = false;
+      cfg.use_lock    = true;
       cfg.dma_channel = SPI_DMA_CH_AUTO;
-      cfg.pin_sclk   = TDECK_SPI_SCK;   // 40
-      cfg.pin_mosi   = TDECK_SPI_MOSI;  // 41
-      cfg.pin_miso   = TDECK_SPI_MISO;  // 38
-      cfg.pin_dc     = TDECK_TFT_DC;    // 11
+      cfg.pin_sclk    = TDECK_SPI_SCK;   // 40
+      cfg.pin_mosi    = TDECK_SPI_MOSI;  // 41
+      cfg.pin_miso    = TDECK_SPI_MISO;  // 38
+      cfg.pin_dc      = TDECK_TFT_DC;    // 11
       _bus.config(cfg);
       _panel.setBus(&_bus);
     }
@@ -73,20 +78,35 @@ public:
   }
 };
 
-// RayScout Tactical Dark Palette (RGB565)
-static const uint16_t C_BG     = 0x0861; // #0b0f14
-static const uint16_t C_PANEL  = 0x10C4; // #121821
-static const uint16_t C_BORDER = 0x2188; // #233042
-static const uint16_t C_TEXT   = 0xDF3E; // #dce6f2
-static const uint16_t C_MUTED  = 0x84B5; // #8294aa
-static const uint16_t C_ACCENT = 0x3DFF; // #38bdf8
-static const uint16_t C_OK     = 0x262B; // #22c55e
-static const uint16_t C_WARN   = 0xFCE1; // #f59e0b
-static const uint16_t C_HIGH   = 0xEA28; // #ef4444
-static const uint16_t C_PURPLE = 0xAA9E; // #a855f7
-static const uint16_t C_ORANGE = 0xFC87; // #fb923c
+// RayScout Brand Palette (Midnight Navy • Electric Cyan • Phosphor Green • Violet)
+static const uint16_t C_BG       = 0x0042; // #070b12 midnight obsidian navy
+static const uint16_t C_RAIL     = 0x0883; // #0b111a tactical navy rail
+static const uint16_t C_CARD     = 0x10C5; // #111926 deep navy-charcoal card
+static const uint16_t C_CARD_HI  = 0x1927; // #182438 elevated highlight card
+static const uint16_t C_BORDER   = 0x21A9; // #23364d crisp steel-blue border
+static const uint16_t C_TEAL     = 0x3DFF; // #38bdf8 RayScout Electric Cyan (primary)
+static const uint16_t C_TEAL_BG  = 0x0969; // #0c2d48 deep cyan active pill fill
+static const uint16_t C_GREEN    = 0x262B; // #22c55e RayScout Phosphor Radar Green
+static const uint16_t C_CORAL    = 0xEA28; // #ef4444 alert crimson badge / high threat
+static const uint16_t C_PINK     = 0xAA9E; // #a855f7 RayScout Neon Violet (+N trackers)
+static const uint16_t C_AMBER    = 0xFCE1; // #f59e0b LoRa / radio / warn gold
+static const uint16_t C_BLUE     = 0x7E9F; // #7dd3fc ice sky-blue accent
+static const uint16_t C_ORANGE   = 0xFC87; // #fb923c OpenDroneID
+static const uint16_t C_TEXT     = 0xF7BE; // #f1f5f9 bright crisp white
+static const uint16_t C_MUTED    = 0x84B5; // #8294aa cool slate gray
+static const uint16_t C_DIM      = 0x426B; // #424d5c subtle divider
 
-enum DeckTab { TAB_RADAR = 0, TAB_ALERTS = 1, TAB_TRACKERS = 2, TAB_GEIGER = 3 };
+static const int RAIL_W = 42;
+static const int TOP_H  = 24;
+
+enum CairnScreen {
+  SCR_HOME = 0,
+  SCR_ALERTS = 1,
+  SCR_NODES = 2,
+  SCR_SPECTRUM = 3,
+  SCR_RADAR = 4,
+  SCR_QUICK = 5
+};
 
 struct SensorObs {
   String type, id, name, authMode, mfgId, trackerTag, ridHex, source;
@@ -96,18 +116,20 @@ struct SensorObs {
 
 struct HubStatus {
   bool online = false;
-  int wifi = 0, cell = 0, ble = 0, probe = 0, lora = 0, alertsOpen = 0;
+  int wifi = 0, cell = 0, ble = 0, probe = 0, lora = 0, totalObs = 0, alertsOpen = 0;
   float driveMi = 0.0f, netPerMin = 0.0f;
+  long uptimeS = 0;
   bool rhReachable = false, rhRec = false;
   int rhHigh = 0, rhWarns = 0, rhBatt = -1;
+  String rhLatestWarn;
+  int xiaoCount = 0;
 };
 
-struct RadarDot { String id, type; int rssi = -90; bool drone = false; };
-struct AlertRow { String id, sev, title, detail, devId; };
+struct RadarDot   { String id, name, type; int rssi = -90; bool drone = false; };
+struct AlertRow   { String id, sev, title, detail, devId; };
 struct TrackerRow { String id, kind, trend; int rssi = -90, best = -90; long durS = 0; };
-struct PagerMsg { String text; float rssi = 0, snr = 0; uint32_t ageMs = 0; };
+struct PagerMsg   { String text; float rssi = 0, snr = 0; };
 
-// Hardware instances (shared SPI2 bus: SCK=40, MISO=38, MOSI=41)
 static LGFX_TDeck g_tft;
 static SX1262 g_lora = new Module(TDECK_LORA_CS, TDECK_LORA_DIO1, TDECK_LORA_RST, TDECK_LORA_BUSY, SPI);
 static TinyGPSPlus g_gps;
@@ -116,17 +138,23 @@ static Preferences g_prefs;
 static volatile bool g_loraRxFlag = false;
 static bool g_loraReady = false;
 static bool g_gpsAutoSwitched = false;
-static uint32_t g_gpsBaud = 38400; // Start at u-blox MIA-M10Q; auto-falls back to 9600 (L76K)
+static uint32_t g_gpsBaud = 38400;
 static bool g_gpsEverSeen = false;
 
-// Runtime config
+// GT911 Touch Controller (T-Deck Plus capacitive touch on I2C 0x5D or 0x14)
+static uint8_t g_gt911Addr = 0;
+static uint32_t g_lastTouchMs = 0;
+
+// Runtime settings
 static String g_ssid, g_pass, g_hubBase, g_nodeId;
 static bool g_pagerMode = false;
+static uint8_t g_brightness = 80; // 15..100%
+static uint8_t g_kbLight    = 40; // 0..100%
 
-// UI & State
-static DeckTab g_tab = TAB_RADAR;
+// UI Navigation & State
+static CairnScreen g_scr = SCR_HOME;
 static int g_selIdx = 0;
-static int g_brightLevel = 2; // 0=low, 1=med, 2=high
+static int g_nodeTab = 0; // 0=Trackers, 1=Live RF
 static bool g_dirty = true;
 static uint32_t g_lastPoll = 0;
 static uint32_t g_lastSensorSync = 0;
@@ -138,13 +166,17 @@ static std::vector<AlertRow> g_alerts;
 static std::vector<TrackerRow> g_trackers;
 static std::vector<PagerMsg> g_pagerLog;
 
-// Geiger Foxhunt state
+// Spectrum / Geiger Rolling History (48 samples for CAIRN waveform + waterfall)
 static String g_huntId, g_huntName, g_huntTrend = "steady";
-static int g_huntRssi = -95, g_huntBest = -95;
-static std::vector<int> g_huntHist;
+static int g_huntRssi = -95, g_huntBest = -95, g_huntSeen = 0;
+static std::vector<int> g_specTrace;
+static const int WF_ROWS = 28;
+static const int WF_COLS = 48;
+static uint8_t g_waterfall[WF_ROWS][WF_COLS];
 
-// Trackball edge debounce
+// Trackball Hall-effect edge state
 static uint8_t g_tbPrevUp = 1, g_tbPrevDn = 1, g_tbPrevLt = 1, g_tbPrevRt = 1, g_tbPrevClk = 1;
+static uint32_t g_lastTbMs = 0;
 
 ICACHE_RAM_ATTR void onLoRaRx() { g_loraRxFlag = true; }
 
@@ -154,19 +186,18 @@ static uint32_t hashStr(const String &s) {
   return h;
 }
 
+static int readBatteryMv() { return analogReadMilliVolts(TDECK_BAT_ADC) * 2; }
 static int readBatteryPct() {
-  int mv = analogReadMilliVolts(TDECK_BAT_ADC) * 2;
+  int mv = readBatteryMv();
   if (mv < 2500) return -1;
   return constrain((mv - 3300) * 100 / (4200 - 3300), 0, 100);
 }
 
-static void applyBacklight() {
-  const uint8_t tftDuty[3] = {75, 165, 255};
-  const uint8_t kbDuty[3]  = {0, 60, 180};
-  g_tft.setBrightness(tftDuty[g_brightLevel % 3]);
+static void applyLights() {
+  g_tft.setBrightness(map(constrain(g_brightness, 10, 100), 10, 100, 28, 255));
   Wire.beginTransmission(TDECK_KB_ADDR);
-  Wire.write((uint8_t)0x01); // T-Deck ESP32-C3 keyboard backlight command
-  Wire.write(kbDuty[g_brightLevel % 3]);
+  Wire.write((uint8_t)0x01);
+  Wire.write((uint8_t)map(constrain(g_kbLight, 0, 100), 0, 100, 0, 220));
   Wire.endTransmission();
 }
 
@@ -179,13 +210,68 @@ static char readKeyboard() {
   return 0;
 }
 
+// --- Lightweight GT911 Capacitive Touch Driver (T-Deck Plus) ---
+static void initTouchGT911() {
+  for (uint8_t addr : {(uint8_t)0x5D, (uint8_t)0x14}) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      g_gt911Addr = addr;
+      Serial.printf("[Touch] GT911 detected at 0x%02X\n", addr);
+      return;
+    }
+  }
+}
+
+static bool readTouch(int &tx, int &ty) {
+  if (g_gt911Addr == 0) return false;
+  if ((millis() - g_lastTouchMs) < 180) return false;
+
+  Wire.beginTransmission(g_gt911Addr);
+  Wire.write(0x81); Wire.write(0x4E);
+  if (Wire.endTransmission() != 0) return false;
+  Wire.requestFrom(g_gt911Addr, (uint8_t)1);
+  if (!Wire.available()) return false;
+  uint8_t status = Wire.read();
+  if ((status & 0x80) == 0) return false;
+  uint8_t pts = status & 0x0F;
+
+  bool hit = false;
+  if (pts > 0) {
+    Wire.beginTransmission(g_gt911Addr);
+    Wire.write(0x81); Wire.write(0x50);
+    if (Wire.endTransmission() == 0 && Wire.requestFrom(g_gt911Addr, (uint8_t)4) == 4) {
+      uint16_t rawX = Wire.read() | ((uint16_t)Wire.read() << 8);
+      uint16_t rawY = Wire.read() | ((uint16_t)Wire.read() << 8);
+      // T-Deck Plus GT911 portrait (240x320) -> landscape rotation(1) (320x240)
+      if (rawX <= 320 && rawY <= 320) {
+        if (rawX <= 240 && rawY <= 320) {
+          tx = constrain((int)rawY, 0, 319);
+          ty = constrain(239 - (int)rawX, 0, 239);
+        } else {
+          tx = constrain((int)rawX, 0, 319);
+          ty = constrain((int)rawY, 0, 239);
+        }
+        g_lastTouchMs = millis();
+        hit = true;
+      }
+    }
+  }
+  // Clear GT911 status register
+  Wire.beginTransmission(g_gt911Addr);
+  Wire.write(0x81); Wire.write(0x4E); Wire.write(0x00);
+  Wire.endTransmission();
+  return hit;
+}
+
 static void loadConfig() {
   g_prefs.begin("rs_tdeck", true);
-  g_ssid      = g_prefs.getString("ssid", ORBIC_WIFI_SSID);
-  g_pass      = g_prefs.getString("pass", ORBIC_WIFI_PASS);
-  g_hubBase   = g_prefs.getString("hub", ORBIC_HUB_BASE);
-  g_nodeId    = g_prefs.getString("node", TDECK_NODE_ID);
-  g_pagerMode = g_prefs.getBool("pager", false);
+  g_ssid       = g_prefs.getString("ssid", ORBIC_WIFI_SSID);
+  g_pass       = g_prefs.getString("pass", ORBIC_WIFI_PASS);
+  g_hubBase    = g_prefs.getString("hub", ORBIC_HUB_BASE);
+  g_nodeId     = g_prefs.getString("node", TDECK_NODE_ID);
+  g_pagerMode  = g_prefs.getBool("pager", false);
+  g_brightness = g_prefs.getUChar("br", 80);
+  g_kbLight    = g_prefs.getUChar("kb", 40);
   g_prefs.end();
 }
 
@@ -196,21 +282,19 @@ static void saveConfig() {
   g_prefs.putString("hub", g_hubBase);
   g_prefs.putString("node", g_nodeId);
   g_prefs.putBool("pager", g_pagerMode);
+  g_prefs.putUChar("br", g_brightness);
+  g_prefs.putUChar("kb", g_kbLight);
   g_prefs.end();
 }
 
 static void drainGPS() {
   while (Serial1.available() > 0) {
-    if (g_gps.encode(Serial1.read())) {
-      g_gpsEverSeen = true;
-    }
+    if (g_gps.encode(Serial1.read())) g_gpsEverSeen = true;
   }
-  // Auto-detect T-Deck Plus GPS baud (38400 MIA-M10Q vs 9600 L76K)
   if (!g_gpsAutoSwitched && !g_gpsEverSeen && millis() > 7000 && g_gps.charsProcessed() < 20) {
     g_gpsAutoSwitched = true;
     g_gpsBaud = (g_gpsBaud == 38400) ? 9600 : 38400;
     Serial1.updateBaudRate(g_gpsBaud);
-    Serial.printf("[GPS] Auto-switched baud to %lu\n", (unsigned long)g_gpsBaud);
   }
 }
 
@@ -224,10 +308,27 @@ static void initLoRa() {
     g_lora.setDio1Action(onLoRaRx);
     g_lora.startReceive();
     g_loraReady = true;
-    Serial.println("[LoRa] T-Deck SX1262 ready on 906.875 MHz");
-  } else {
-    Serial.printf("[LoRa] SX1262 init failed (%d)\n", st);
   }
+}
+
+static void pushWaterfallSample(int rssi) {
+  g_specTrace.push_back(rssi);
+  if (g_specTrace.size() > WF_COLS) g_specTrace.erase(g_specTrace.begin());
+  // Scroll waterfall down 1 row and paint newest intensity stripe
+  for (int r = WF_ROWS - 1; r > 0; r--) {
+    memcpy(g_waterfall[r], g_waterfall[r - 1], WF_COLS);
+  }
+  for (int c = 0; c < WF_COLS; c++) {
+    int val = (c < (int)g_specTrace.size()) ? g_specTrace[c] : -105;
+    g_waterfall[0][c] = (uint8_t)constrain((val + 105) * 255 / 65, 0, 255);
+  }
+}
+
+static uint16_t heatColor(uint8_t v) {
+  if (v < 35)  return C_BG;
+  if (v < 95)  return g_tft.color565(12, 48 + (v - 35) * 2, 110 + (v - 35) * 2); // RayScout deep electric cyan
+  if (v < 165) return g_tft.color565(90 + (v - 95) * 2, 60, 210);              // RayScout neon violet
+  return g_tft.color565(245, 160 - (v - 165), 40);                             // amber -> crimson peak
 }
 
 static void pollLoRaRx() {
@@ -242,47 +343,24 @@ static void pollLoRaRx() {
   int st = g_lora.readData(buf, len);
   if (st == RADIOLIB_ERR_NONE && len > 0) {
     buf[len] = '\0';
-    float rssi = g_lora.getRSSI();
-    float snr  = g_lora.getSNR();
-
-    // Record in Pager log
+    float rssi = g_lora.getRSSI(), snr = g_lora.getSNR();
     PagerMsg pm;
     String rawTxt = String((const char *)buf);
-    if (rawTxt.startsWith("RS|")) {
-      pm.text = rawTxt.substring(3);
-    } else if (len >= 16) {
+    if (rawTxt.startsWith("RS|")) pm.text = rawTxt.substring(3);
+    else if (len >= 16) {
       uint32_t fromNode = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
-      char mBuf[48];
-      snprintf(mBuf, sizeof(mBuf), "MESH !%08lx (%uB)", (unsigned long)fromNode, (unsigned)len);
+      char mBuf[48]; snprintf(mBuf, sizeof(mBuf), "MESH !%08lx (%uB)", (unsigned long)fromNode, (unsigned)len);
       pm.text = String(mBuf);
-    } else {
-      pm.text = "LoRa Packet " + String(len) + "B";
-    }
-    pm.rssi = rssi;
-    pm.snr = snr;
-    pm.ageMs = millis();
+    } else pm.text = "LoRa " + String(len) + "B";
+    pm.rssi = rssi; pm.snr = snr;
     g_pagerLog.insert(g_pagerLog.begin(), pm);
     if (g_pagerLog.size() > 12) g_pagerLog.pop_back();
-    if (g_pagerMode) g_dirty = true;
+    if (g_pagerMode || g_scr == SCR_ALERTS) g_dirty = true;
 
-    // Also queue for Orbic ingest when in Cyberdeck mode
     SensorObs o;
-    o.type = "LORA";
-    o.frequency = (int)TDECK_LORA_FREQ_MHZ;
-    o.rssi = (int)rssi;
-    o.source = "tdeck_lora";
-    if (len >= 16) {
-      uint32_t fromNode = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
-      char idBuf[24];
-      snprintf(idBuf, sizeof(idBuf), "MESH-!%08lx", (unsigned long)fromNode);
-      o.id = String(idBuf);
-      o.name = pm.text;
-      o.authMode = "[MESHTASTIC]";
-    } else {
-      o.id = "LORA-TDECK";
-      o.name = pm.text;
-      o.authMode = "[LORA-915]";
-    }
+    o.type = "LORA"; o.frequency = (int)TDECK_LORA_FREQ_MHZ; o.rssi = (int)rssi; o.source = "tdeck_lora";
+    o.id = (len >= 16) ? pm.text.substring(0, 14) : "LORA-TDECK";
+    o.name = pm.text; o.authMode = len >= 16 ? "[MESHTASTIC]" : "[LORA-915]";
     if (g_outBatch.size() < 40) g_outBatch.push_back(o);
   }
   g_lora.startReceive();
@@ -298,7 +376,6 @@ static void transmitLoRaAlert(const String &msg) {
   g_lora.startReceive();
 }
 
-// Fast BLE 5.0 scan feeding AirTag Continuity, Tile, SmartTag, and OpenDroneID 0xFFFA into Orbic
 static void runQuickBLEScan() {
   NimBLEDevice::init("");
   NimBLEScan *scan = NimBLEDevice::getScan();
@@ -310,33 +387,25 @@ static void runQuickBLEScan() {
     NimBLEAdvertisedDevice dev = res.getDevice(i);
     SensorObs o;
     o.type = "BLE";
-    o.id = String(dev.getAddress().toString().c_str());
-    o.id.toUpperCase();
+    o.id = String(dev.getAddress().toString().c_str()); o.id.toUpperCase();
     o.name = dev.haveName() ? String(dev.getName().c_str()) : "";
-    o.authMode = "[BLE]";
-    o.channel = 37;
-    o.frequency = 2402;
-    o.rssi = dev.getRSSI();
-    o.source = "tdeck_ble";
+    o.authMode = "[BLE]"; o.channel = 37; o.frequency = 2402;
+    o.rssi = dev.getRSSI(); o.source = "tdeck_ble";
 
     if (dev.haveManufacturerData()) {
       std::string m = dev.getManufacturerData();
       if (m.size() >= 2) {
         uint16_t cid = (uint8_t)m[0] | ((uint16_t)(uint8_t)m[1] << 8);
-        char hex[8];
-        snprintf(hex, sizeof(hex), "0x%04X", cid);
-        o.mfgId = String(hex);
-        // Zero-noise Apple FindMy / AirTag Continuity check (0x12 / 0x19)
+        char hex[8]; snprintf(hex, sizeof(hex), "0x%04X", cid); o.mfgId = String(hex);
         if (cid == 0x004C && m.size() >= 4 && ((uint8_t)m[2] == 0x12 || (uint8_t)m[2] == 0x19)) {
           o.trackerTag = "airtag_separated";
-          if (o.name.isEmpty()) o.name = "Apple AirTag/FindMy";
+          if (o.name.isEmpty()) o.name = "Apple AirTag";
         }
       }
     }
     if (dev.haveServiceUUID()) {
       for (int s = 0; s < dev.getServiceUUIDCount(); s++) {
-        String u = String(dev.getServiceUUID(s).toString().c_str());
-        u.toUpperCase();
+        String u = String(dev.getServiceUUID(s).toString().c_str()); u.toUpperCase();
         o.serviceUuids.push_back(u);
         if (u.indexOf("FEED") >= 0 || u.indexOf("FEEC") >= 0) o.trackerTag = "tile";
         else if (u.indexOf("FD5A") >= 0) o.trackerTag = "smarttag";
@@ -345,14 +414,11 @@ static void runQuickBLEScan() {
     }
     if (dev.haveServiceData()) {
       for (int s = 0; s < dev.getServiceDataCount(); s++) {
-        String u = String(dev.getServiceDataUUID(s).toString().c_str());
-        u.toUpperCase();
+        String u = String(dev.getServiceDataUUID(s).toString().c_str()); u.toUpperCase();
         if (u.indexOf("FFFA") >= 0) {
           std::string raw = dev.getServiceData(s);
           String hex;
-          for (size_t b = 0; b < raw.size(); b++) {
-            char h[3]; snprintf(h, sizeof(h), "%02X", (uint8_t)raw[b]); hex += h;
-          }
+          for (size_t b = 0; b < raw.size(); b++) { char h[3]; snprintf(h, sizeof(h), "%02X", (uint8_t)raw[b]); hex += h; }
           o.ridHex = hex;
         }
       }
@@ -363,7 +429,7 @@ static void runQuickBLEScan() {
   NimBLEDevice::deinit(true);
 }
 
-// --- Dual Setup Mode: Type on T-Deck QWERTY Keyboard OR Join RayScout-TDeck-Setup AP ---
+// --- CAIRN-Styled Wi-Fi & Mode Setup (Keyboard + Touch + Phone Captive Portal) ---
 static void runSetupMode() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP);
@@ -374,7 +440,6 @@ static void runSetupMode() {
   WebServer srv(80);
   bool done = false;
 
-  // Interactive on-device fields (0=SSID, 1=Pass, 2=Save, 3=Pager Only)
   int field = 0;
   String editSsid = (g_ssid == "Orbic-Speed-4G") ? "" : g_ssid;
   String editPass = (g_pass == "change-me-to-orbic-password") ? "" : g_pass;
@@ -384,54 +449,62 @@ static void runSetupMode() {
     digitalWrite(TDECK_SD_CS, HIGH);
     g_tft.startWrite();
     g_tft.fillScreen(C_BG);
-    g_tft.fillRect(0, 0, 320, 26, C_PANEL);
-    g_tft.setTextColor(C_ACCENT);
-    g_tft.setTextSize(2);
-    g_tft.setCursor(8, 5);
-    g_tft.print("RAYSCOUT T-DECK SETUP");
+    g_tft.fillRect(0, 0, 320, 26, C_RAIL);
+    g_tft.drawFastHLine(0, 26, 320, C_BORDER);
+    g_tft.setFont(&fonts::Font2);
+    g_tft.setTextColor(C_TEAL, C_RAIL);
+    g_tft.setCursor(10, 5);
+    g_tft.print("RAYSCOUT OS // WI-FI SETUP");
 
-    g_tft.setTextSize(1);
-    g_tft.setTextColor(C_MUTED);
-    g_tft.setCursor(8, 34);
-    g_tft.print("Type on QWERTY (Enter=Next) OR phone Wi-Fi:");
-    g_tft.setTextColor(C_OK);
-    g_tft.setCursor(8, 46);
+    g_tft.setFont(&fonts::Font0);
+    g_tft.setTextColor(C_MUTED, C_BG);
+    g_tft.setCursor(10, 34);
+    g_tft.print("Type on QWERTY (Enter=Next) or phone Wi-Fi:");
+    g_tft.setTextColor(C_GREEN, C_BG);
+    g_tft.setCursor(10, 46);
     g_tft.print("AP: " TDECK_SETUP_AP_SSID " -> http://192.168.4.1");
 
-    // SSID field
-    g_tft.drawRect(8, 66, 304, 34, field == 0 ? C_ACCENT : C_BORDER);
-    g_tft.setTextColor(C_MUTED); g_tft.setCursor(14, 70); g_tft.print("Orbic Wi-Fi SSID:");
-    g_tft.setTextColor(C_TEXT);  g_tft.setCursor(14, 84); g_tft.print(editSsid + (field == 0 ? "_" : ""));
+    // SSID card
+    g_tft.fillRoundRect(10, 62, 300, 40, 7, C_CARD);
+    g_tft.drawRoundRect(10, 62, 300, 40, 7, field == 0 ? C_TEAL : C_BORDER);
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(18, 68); g_tft.print("ORBIC WI-FI SSID");
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);  g_tft.setCursor(18, 80); g_tft.print(editSsid + (field == 0 ? "_" : ""));
 
-    // Password field
-    g_tft.drawRect(8, 108, 304, 34, field == 1 ? C_ACCENT : C_BORDER);
-    g_tft.setTextColor(C_MUTED); g_tft.setCursor(14, 112); g_tft.print("Orbic Wi-Fi Password:");
-    g_tft.setTextColor(C_TEXT);  g_tft.setCursor(14, 126); g_tft.print(editPass + (field == 1 ? "_" : ""));
+    // Password card
+    g_tft.fillRoundRect(10, 110, 300, 40, 7, C_CARD);
+    g_tft.drawRoundRect(10, 110, 300, 40, 7, field == 1 ? C_TEAL : C_BORDER);
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(18, 116); g_tft.print("ORBIC WI-FI PASSWORD");
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);  g_tft.setCursor(18, 128); g_tft.print(editPass + (field == 1 ? "_" : ""));
 
-    // Action buttons
-    g_tft.fillRoundRect(8, 154, 146, 30, 5, field == 2 ? C_OK : C_PANEL);
-    g_tft.setTextColor(field == 2 ? C_BG : C_OK); g_tft.setCursor(26, 165); g_tft.print("[SAVE & CONNECT]");
+    // CAIRN Pill Buttons
+    g_tft.fillRoundRect(10, 162, 144, 34, 8, field == 2 ? C_TEAL : C_TEAL_BG);
+    g_tft.drawRoundRect(10, 162, 144, 34, 8, C_TEAL);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(field == 2 ? C_BG : C_TEAL);
+    g_tft.setTextDatum(MC_DATUM); g_tft.drawString("Save & Connect", 82, 179);
 
-    g_tft.fillRoundRect(166, 154, 146, 30, 5, field == 3 ? C_WARN : C_PANEL);
-    g_tft.setTextColor(field == 3 ? C_BG : C_WARN); g_tft.setCursor(178, 165); g_tft.print("[915MHz PAGER ONLY]");
+    g_tft.fillRoundRect(166, 162, 144, 34, 8, field == 3 ? C_AMBER : C_CARD);
+    g_tft.drawRoundRect(166, 162, 144, 34, 8, C_AMBER);
+    g_tft.setTextColor(field == 3 ? C_BG : C_AMBER);
+    g_tft.drawString("915MHz Pager", 238, 179);
+    g_tft.setTextDatum(TL_DATUM);
 
-    g_tft.setTextColor(C_MUTED);
-    g_tft.setCursor(8, 204);
-    g_tft.print("Tip: Backspace deletes. Click trackball or Enter to confirm.");
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_BG);
+    g_tft.setCursor(10, 210);
+    g_tft.print("Tap a field, roll trackball, or press Enter.");
     g_tft.endWrite();
   };
 
   auto sendWeb = [&]() {
     String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                  "<title>RayScout T-Deck Setup</title><style>body{font-family:monospace;background:#0b0f14;color:#dce6f2;padding:20px;max-width:460px;margin:auto}"
-                  "input,select{width:100%;padding:10px;margin:6px 0 14px;background:#121821;color:#fff;border:1px solid #233042;border-radius:6px;box-sizing:border-box}"
-                  "button{width:100%;padding:12px;background:#0c4a6e;color:#fff;border:1px solid #38bdf8;border-radius:6px;font-weight:bold}</style></head><body>"
-                  "<h2 style='color:#38bdf8'>RayScout T-Deck Plus Setup</h2><form method='POST' action='/save'>"
+                  "<title>RayScout T-Deck Setup</title><style>body{font-family:monospace;background:#050709;color:#f1f5f9;padding:20px;max-width:460px;margin:auto}"
+                  "input,select{width:100%;padding:10px;margin:6px 0 14px;background:#12161b;color:#fff;border:1px solid #282f38;border-radius:8px;box-sizing:border-box}"
+                  "button{width:100%;padding:12px;background:#0b3430;color:#1ce5c3;border:1px solid #1ce5c3;border-radius:8px;font-weight:bold}</style></head><body>"
+                  "<h2 style='color:#1ce5c3'>RayScout OS // T-Deck Setup</h2><form method='POST' action='/save'>"
                   "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + g_ssid + "' required>"
                   "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_pass + "'>"
                   "<label>Orbic Hub URL</label><input name='hub' value='" + g_hubBase + "' required>"
-                  "<label>Startup Mode</label><select name='mode'><option value='cyberdeck'>Cyberdeck (Orbic Wi-Fi + Sensors + HUD)</option>"
-                  "<option value='pager'" + String(g_pagerMode ? " selected" : "") + ">Off-Grid 915 MHz LoRa Alert Pager</option></select>"
+                  "<label>Mode</label><select name='mode'><option value='cyberdeck'>Cyberdeck (Orbic Wi-Fi + HUD)</option>"
+                  "<option value='pager'" + String(g_pagerMode ? " selected" : "") + ">Off-Grid 915 MHz LoRa Pager</option></select>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
     srv.send(200, "text/html", html);
   };
@@ -443,32 +516,39 @@ static void runSetupMode() {
     g_hubBase = srv.arg("hub"); g_hubBase.trim();
     g_pagerMode = (srv.arg("mode") == "pager");
     saveConfig();
-    srv.send(200, "text/html", "<html><body style='background:#0b0f14;color:#22c55e;font-family:monospace;padding:24px'><h2>Saved! Rebooting T-Deck...</h2></body></html>");
+    srv.send(200, "text/html", "<html><body style='background:#050709;color:#1ce5c3;font-family:monospace;padding:24px'><h2>Saved! Rebooting...</h2></body></html>");
     done = true;
   });
   srv.begin();
   drawSetup();
 
-  // Trackball uses Hall-effect sensors that can rest at either HIGH or LOW — must edge-trigger!
   uint8_t prevUp  = digitalRead(TDECK_TB_UP);
   uint8_t prevDn  = digitalRead(TDECK_TB_DOWN);
   uint8_t prevClk = digitalRead(TDECK_TB_CLICK);
-  uint32_t lastTbMs = 0;
+  uint32_t lastTb = 0;
 
   while (!done) {
     dns.processNextRequest();
     srv.handleClient();
+
+    int tx, ty;
+    if (readTouch(tx, ty)) {
+      if (ty >= 60 && ty <= 104) { field = 0; drawSetup(); }
+      else if (ty >= 108 && ty <= 152) { field = 1; drawSetup(); }
+      else if (ty >= 160 && ty <= 200 && tx < 160 && !editSsid.isEmpty()) {
+        g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true;
+      } else if (ty >= 160 && ty <= 200 && tx >= 160) {
+        g_pagerMode = true; saveConfig(); done = true;
+      }
+    }
+
     char k = readKeyboard();
     if (k) {
       if (k == '\r' || k == '\n') {
         if (field == 0) field = 1;
         else if (field == 1) field = 2;
-        else if (field == 2 && !editSsid.isEmpty()) {
-          g_ssid = editSsid; g_pass = editPass; g_pagerMode = false;
-          saveConfig(); done = true;
-        } else if (field == 3) {
-          g_pagerMode = true; saveConfig(); done = true;
-        }
+        else if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
+        else if (field == 3) { g_pagerMode = true; saveConfig(); done = true; }
       } else if (k == 0x08 || k == 0x7F) {
         if (field == 0 && editSsid.length()) editSsid.remove(editSsid.length() - 1);
         else if (field == 1 && editPass.length()) editPass.remove(editPass.length() - 1);
@@ -481,21 +561,12 @@ static void runSetupMode() {
       drawSetup();
     }
 
-    uint8_t curUp  = digitalRead(TDECK_TB_UP);
-    uint8_t curDn  = digitalRead(TDECK_TB_DOWN);
-    uint8_t curClk = digitalRead(TDECK_TB_CLICK);
-    uint32_t nowMs = millis();
-
-    if (curDn != prevDn && (nowMs - lastTbMs) > 150) {
-      field = (field + 1) % 4;
-      lastTbMs = nowMs;
-      drawSetup();
-    } else if (curUp != prevUp && (nowMs - lastTbMs) > 150) {
-      field = (field + 3) % 4;
-      lastTbMs = nowMs;
-      drawSetup();
-    } else if (curClk == LOW && prevClk == HIGH && (nowMs - lastTbMs) > 200) {
-      lastTbMs = nowMs;
+    uint8_t curUp = digitalRead(TDECK_TB_UP), curDn = digitalRead(TDECK_TB_DOWN), curClk = digitalRead(TDECK_TB_CLICK);
+    uint32_t now = millis();
+    if (curDn != prevDn && (now - lastTb) > 160) { field = (field + 1) % 4; lastTb = now; drawSetup(); }
+    else if (curUp != prevUp && (now - lastTb) > 160) { field = (field + 3) % 4; lastTb = now; drawSetup(); }
+    else if (curClk == LOW && prevClk == HIGH && (now - lastTb) > 200) {
+      lastTb = now;
       if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
       else if (field == 3) { g_pagerMode = true; saveConfig(); done = true; }
       else { field = (field + 1) % 4; drawSetup(); }
@@ -503,7 +574,7 @@ static void runSetupMode() {
     prevUp = curUp; prevDn = curDn; prevClk = curClk;
     delay(15);
   }
-  delay(600);
+  delay(500);
   ESP.restart();
 }
 
@@ -522,22 +593,16 @@ static bool httpGetJson(const String &path, JsonDocument &doc) {
 static void pushSensorBatchToOrbic() {
   if (WiFi.status() != WL_CONNECTED) return;
   JsonDocument doc;
-  doc["node_id"] = g_nodeId;
-  doc["role"] = "all";
-  doc["has_lora"] = g_loraReady;
-  doc["has_gps"] = g_gpsEverSeen;
-  doc["has_oled"] = true;
-  doc["uptime_sec"] = millis() / 1000;
-  doc["deauth_frames"] = 0;
+  doc["node_id"] = g_nodeId; doc["role"] = "all";
+  doc["has_lora"] = g_loraReady; doc["has_gps"] = g_gpsEverSeen; doc["has_oled"] = true;
+  doc["uptime_sec"] = millis() / 1000; doc["deauth_frames"] = 0;
 
   if (g_gps.location.isValid() && g_gps.location.age() < 10000) {
     JsonObject g = doc["gps"].to<JsonObject>();
-    g["lat"] = g_gps.location.lat();
-    g["lon"] = g_gps.location.lng();
+    g["lat"] = g_gps.location.lat(); g["lon"] = g_gps.location.lng();
     g["alt"] = g_gps.altitude.isValid() ? g_gps.altitude.meters() : 0.0;
     g["acc"] = g_gps.hdop.isValid() ? (g_gps.hdop.hdop() * 5.0) : 6.0;
-    g["valid"] = true;
-    g["source"] = "tdeck_gps";
+    g["valid"] = true; g["source"] = "tdeck_gps";
   }
 
   JsonArray arr = doc["observations"].to<JsonArray>();
@@ -554,9 +619,7 @@ static void pushSensorBatchToOrbic() {
       for (const auto &u : o.serviceUuids) uu.add(u);
     }
   }
-
-  String payload;
-  serializeJson(doc, payload);
+  String payload; serializeJson(doc, payload);
   HTTPClient http;
   http.begin(g_hubBase + "/api/v1/ingest");
   http.addHeader("Content-Type", "application/json");
@@ -566,9 +629,7 @@ static void pushSensorBatchToOrbic() {
     g_outBatch.clear();
     JsonDocument resp;
     if (deserializeJson(resp, http.getString()) == DeserializationError::Ok) {
-      for (JsonVariant v : resp["lora_alerts"].as<JsonArray>()) {
-        transmitLoRaAlert(v.as<String>());
-      }
+      for (JsonVariant v : resp["lora_alerts"].as<JsonArray>()) transmitLoRaAlert(v.as<String>());
     }
   }
   http.end();
@@ -576,369 +637,760 @@ static void pushSensorBatchToOrbic() {
 
 static void pollOrbicHub() {
   JsonDocument doc;
-  if (!httpGetJson("/api/v1/status", doc)) {
-    g_st.online = false;
-    g_dirty = true;
-    return;
-  }
-  g_st.online      = true;
-  g_st.wifi        = doc["stats"]["wifi"] | 0;
-  g_st.cell        = doc["stats"]["cell"] | 0;
-  g_st.ble         = doc["stats"]["ble"] | 0;
-  g_st.probe       = doc["stats"]["probe"] | 0;
-  g_st.lora        = doc["stats"]["lora"] | 0;
-  g_st.alertsOpen  = doc["stats"]["alerts_open"] | 0;
-  g_st.driveMi     = doc["drive"]["distance_mi"] | 0.0f;
-  g_st.netPerMin   = doc["drive"]["networks_per_min"] | 0.0f;
-  g_st.rhReachable = doc["rayhunter"]["reachable"] | false;
-  g_st.rhRec       = doc["rayhunter"]["active_recording"] | false;
-  g_st.rhHigh      = doc["rayhunter"]["high_warnings"] | 0;
-  g_st.rhWarns     = doc["rayhunter"]["warning_count"] | 0;
-  g_st.rhBatt      = doc["rayhunter"]["battery_level"] | -1;
+  if (!httpGetJson("/api/v1/status", doc)) { g_st.online = false; g_dirty = true; return; }
+  g_st.online       = true;
+  g_st.wifi         = doc["stats"]["wifi"] | 0;
+  g_st.cell         = doc["stats"]["cell"] | 0;
+  g_st.ble          = doc["stats"]["ble"] | 0;
+  g_st.probe        = doc["stats"]["probe"] | 0;
+  g_st.lora         = doc["stats"]["lora"] | 0;
+  g_st.totalObs     = doc["stats"]["total_obs"] | 0;
+  g_st.alertsOpen   = doc["stats"]["alerts_open"] | 0;
+  g_st.driveMi      = doc["drive"]["distance_mi"] | 0.0f;
+  g_st.netPerMin    = doc["drive"]["networks_per_min"] | 0.0f;
+  g_st.uptimeS      = doc["uptime_s"] | 0;
+  g_st.rhReachable  = doc["rayhunter"]["reachable"] | false;
+  g_st.rhRec        = doc["rayhunter"]["active_recording"] | false;
+  g_st.rhHigh       = doc["rayhunter"]["high_warnings"] | 0;
+  g_st.rhWarns      = doc["rayhunter"]["warning_count"] | 0;
+  g_st.rhBatt       = doc["rayhunter"]["battery_level"] | -1;
+  g_st.rhLatestWarn = String(doc["rayhunter"]["latest_warning"] | "");
+  int xc = 0;
+  for (JsonObject c : doc["companions"].as<JsonArray>()) if (c["connected"] | false) xc++;
+  g_st.xiaoCount = xc;
 
-  if (g_tab == TAB_RADAR) {
-    JsonDocument od;
-    if (httpGetJson("/api/v1/observations?limit=40", od)) {
-      g_dots.clear();
-      for (JsonObject o : od.as<JsonArray>()) {
-        RadarDot d;
-        d.id = String(o["id"] | "");
-        d.type = String(o["type"] | "WIFI");
-        d.rssi = o["rssi"] | -90;
-        d.drone = !o["remote_id"].isNull();
-        g_dots.push_back(d);
-      }
-    }
-  } else if (g_tab == TAB_ALERTS) {
+  // Always refresh alerts & trackers lightly for rail badges
+  if (g_scr == SCR_HOME || g_scr == SCR_ALERTS) {
     JsonDocument ad;
     if (httpGetJson("/api/v1/alerts", ad)) {
       g_alerts.clear();
       for (JsonObject a : ad.as<JsonArray>()) {
         if (g_alerts.size() >= 6) break;
-        AlertRow r;
-        r.id = String(a["id"] | "");
-        r.sev = String(a["severity"] | "info");
-        r.title = String(a["title"] | "");
-        r.detail = String(a["detail"] | "");
-        r.devId = String(a["device_id"] | "");
+        AlertRow r; r.id = String(a["id"]|""); r.sev = String(a["severity"]|"info");
+        r.title = String(a["title"]|""); r.detail = String(a["detail"]|""); r.devId = String(a["device_id"]|"");
         g_alerts.push_back(r);
       }
     }
-  } else if (g_tab == TAB_TRACKERS) {
+  }
+  if (g_scr == SCR_HOME || g_scr == SCR_NODES) {
     JsonDocument td;
     if (httpGetJson("/api/v1/trackers", td)) {
       g_trackers.clear();
       for (JsonObject t : td.as<JsonArray>()) {
         if (g_trackers.size() >= 6) break;
-        TrackerRow r;
-        r.id = String(t["id"] | "");
-        r.kind = String(t["kind"] | "Tracker");
-        r.trend = String(t["trend"] | "steady");
-        r.rssi = t["rssi"] | -90;
-        r.best = t["best_rssi"] | -90;
-        r.durS = t["duration_s"] | 0;
+        TrackerRow r; r.id = String(t["id"]|""); r.kind = String(t["kind"]|"Tracker");
+        r.trend = String(t["trend"]|"steady"); r.rssi = t["rssi"]|-90; r.best = t["best_rssi"]|-90; r.durS = t["duration_s"]|0;
         g_trackers.push_back(r);
       }
     }
-  } else if (g_tab == TAB_GEIGER && !g_huntId.isEmpty()) {
+  }
+  if (g_scr == SCR_RADAR || (g_scr == SCR_NODES && g_nodeTab == 1) || (g_scr == SCR_SPECTRUM && g_huntId.isEmpty())) {
+    JsonDocument od;
+    if (httpGetJson("/api/v1/observations?limit=35", od)) {
+      g_dots.clear();
+      int peakRssi = -102;
+      for (JsonObject o : od.as<JsonArray>()) {
+        RadarDot d; d.id = String(o["id"]|""); d.name = String(o["name"]|""); d.type = String(o["type"]|"WIFI");
+        d.rssi = o["rssi"]|-90; d.drone = !o["remote_id"].isNull();
+        if (d.rssi > peakRssi) peakRssi = d.rssi;
+        g_dots.push_back(d);
+      }
+      if (g_huntId.isEmpty()) pushWaterfallSample(peakRssi);
+    }
+  }
+  if (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) {
     JsonDocument hd;
     if (httpGetJson("/api/v1/hunt?id=" + g_huntId, hd)) {
       g_huntRssi  = hd["observation"]["rssi"] | -95;
       g_huntBest  = hd["observation"]["best_rssi"] | g_huntRssi;
+      g_huntSeen  = hd["observation"]["seen_count"] | 0;
       g_huntName  = String(hd["observation"]["name"] | g_huntId);
       g_huntTrend = String(hd["trend"] | "steady");
-      g_huntHist.clear();
-      for (JsonObject s : hd["history"].as<JsonArray>()) g_huntHist.push_back(s["rssi"] | -95);
+      pushWaterfallSample(g_huntRssi);
     }
   }
   g_dirty = true;
 }
 
-// --- 320x240 Cyberdeck Rendering ---
-static void drawScreen() {
-  digitalWrite(TDECK_LORA_CS, HIGH);
-  digitalWrite(TDECK_SD_CS, HIGH);
-  g_tft.startWrite();
-  g_tft.fillScreen(C_BG);
-
-  // Header bar (22px)
-  g_tft.fillRect(0, 0, 320, 22, C_PANEL);
-  g_tft.drawFastHLine(0, 21, 320, C_BORDER);
-  g_tft.setTextSize(1);
-  g_tft.setTextColor(C_ACCENT);
-  g_tft.setCursor(6, 7);
-  g_tft.print(g_pagerMode ? "RAYSCOUT PAGER 915MHz" : "RAYSCOUT T-DECK v0.6");
-
-  int bat = readBatteryPct();
-  bool gpsOk = g_gps.location.isValid() && g_gps.location.age() < 10000;
-  g_tft.setCursor(168, 7);
-  g_tft.setTextColor(gpsOk ? C_OK : C_MUTED);
-  g_tft.print(gpsOk ? "GPS " : "--- ");
-  g_tft.setTextColor(g_loraReady ? C_PURPLE : C_MUTED);
-  g_tft.print(g_loraReady ? "LR " : "-- ");
-  g_tft.setTextColor(C_TEXT);
-  if (bat >= 0) g_tft.printf("BAT:%d%%", bat);
-
-  if (g_pagerMode) {
-    // Off-Grid 915 MHz LoRa Alert Pager View
-    g_tft.fillRect(0, 22, 320, 22, 0x10C4);
-    g_tft.setTextColor(C_WARN);
-    g_tft.setCursor(6, 29);
-    g_tft.print("OFF-GRID LORA RX (906.875MHz) | [P]=Hub [C]=Setup");
-    int y = 50;
-    if (g_pagerLog.empty()) {
-      g_tft.setTextColor(C_MUTED);
-      g_tft.setCursor(28, 120);
-      g_tft.print("Listening for Orbic LoRa alerts & Meshtastic...");
-    } else {
-      for (size_t i = 0; i < g_pagerLog.size() && y < 218; i++) {
-        const auto &m = g_pagerLog[i];
-        bool isHigh = m.text.indexOf("HIGH") >= 0;
-        g_tft.fillRoundRect(6, y, 308, 30, 4, C_PANEL);
-        g_tft.fillRect(6, y, 4, 30, isHigh ? C_HIGH : C_ACCENT);
-        g_tft.setTextColor(isHigh ? C_HIGH : C_TEXT);
-        g_tft.setCursor(14, y + 5);
-        g_tft.print(m.text.substring(0, 46));
-        g_tft.setTextColor(C_MUTED);
-        g_tft.setCursor(14, y + 17);
-        g_tft.printf("RSSI: %.0f dBm  SNR: %.1f dB", m.rssi, m.snr);
-        y += 34;
+// ============================================================================
+//  CAIRN Vector Icon & Chrome Primitives
+// ============================================================================
+static void drawRailIcon(int idx, int cx, int cy, uint16_t col) {
+  switch (idx) {
+    case 0: // Home house
+      g_tft.drawLine(cx - 8, cy, cx, cy - 8, col);
+      g_tft.drawLine(cx, cy - 8, cx + 8, cy, col);
+      g_tft.drawRect(cx - 6, cy, 12, 8, col);
+      g_tft.drawRect(cx - 2, cy + 3, 4, 5, col);
+      break;
+    case 1: // Alerts bell/shield
+      g_tft.drawRoundRect(cx - 7, cy - 7, 14, 12, 3, col);
+      g_tft.drawFastVLine(cx, cy - 4, 4, col);
+      g_tft.fillCircle(cx, cy + 2, 1, col);
+      break;
+    case 2: // Nodes / Trackers
+      g_tft.drawCircle(cx - 4, cy - 3, 3, col);
+      g_tft.drawCircle(cx + 4, cy - 2, 2, col);
+      g_tft.drawRoundRect(cx - 8, cy + 2, 8, 5, 2, col);
+      g_tft.drawRoundRect(cx + 1, cy + 2, 7, 5, 2, col);
+      break;
+    case 3: // Spectrum / Geiger waveform
+      g_tft.drawLine(cx - 9, cy, cx - 5, cy, col);
+      g_tft.drawLine(cx - 5, cy, cx - 2, cy - 7, col);
+      g_tft.drawLine(cx - 2, cy - 7, cx + 2, cy + 7, col);
+      g_tft.drawLine(cx + 2, cy + 7, cx + 5, cy - 2, col);
+      g_tft.drawLine(cx + 5, cy - 2, cx + 9, cy, col);
+      break;
+    case 4: // Radar / GPS crosshair
+      g_tft.drawCircle(cx, cy, 7, col);
+      g_tft.drawCircle(cx, cy, 2, col);
+      g_tft.drawFastHLine(cx - 10, cy, 4, col);
+      g_tft.drawFastHLine(cx + 7, cy, 4, col);
+      g_tft.drawFastVLine(cx, cy - 10, 4, col);
+      g_tft.drawFastVLine(cx, cy + 7, 4, col);
+      break;
+    case 5: // Quick Panel / Gear
+      g_tft.drawCircle(cx, cy, 5, col);
+      g_tft.drawCircle(cx, cy, 2, col);
+      for (int a = 0; a < 8; a++) {
+        float r = a * 0.7854f;
+        g_tft.drawLine(cx + cosf(r) * 6, cy + sinf(r) * 6, cx + cosf(r) * 8, cy + sinf(r) * 8, col);
       }
+      break;
+  }
+}
+
+static void drawCairnChrome() {
+  // Left Vertical Side-Rail (42px wide x 240px tall)
+  g_tft.fillRect(0, 0, RAIL_W, 240, C_RAIL);
+  g_tft.drawFastVLine(RAIL_W - 1, 0, 240, C_BORDER);
+
+  bool gpsOk = g_gps.location.isValid() && g_gps.location.age() < 10000;
+  for (int i = 0; i < 6; i++) {
+    int y = i * 40;
+    bool act = ((int)g_scr == i);
+    if (act) {
+      g_tft.fillRect(0, y + 4, 3, 32, C_TEAL); // CAIRN signature glowing left bar
+      g_tft.fillRoundRect(6, y + 4, 30, 32, 7, C_TEAL_BG);
     }
-    g_tft.endWrite();
-    g_dirty = false;
+    drawRailIcon(i, 21, y + 20, act ? C_TEAL : C_MUTED);
+
+    // Coral unread alert badge on icon 1
+    if (i == 1 && g_st.alertsOpen > 0) {
+      g_tft.fillRoundRect(25, y + 3, 15, 12, 6, C_CORAL);
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CORAL); g_tft.setTextDatum(MC_DATUM);
+      g_tft.drawString(g_st.alertsOpen > 99 ? "99" : String(g_st.alertsOpen), 32, y + 9);
+      g_tft.setTextDatum(TL_DATUM);
+    }
+    // Magenta tracker count badge on icon 2
+    if (i == 2 && !g_trackers.empty()) {
+      g_tft.fillRoundRect(24, y + 3, 16, 12, 6, C_PINK);
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, C_PINK); g_tft.setTextDatum(MC_DATUM);
+      g_tft.drawString("+" + String(g_trackers.size()), 32, y + 9);
+      g_tft.setTextDatum(TL_DATUM);
+    }
+    // Green live GPS dot on icon 4
+    if (i == 4 && gpsOk) {
+      g_tft.fillCircle(32, y + 9, 3, C_GREEN);
+    }
+  }
+
+  // Top Status Bar (x=42..320, h=24)
+  g_tft.fillRect(RAIL_W, 0, 320 - RAIL_W, TOP_H, C_RAIL);
+  g_tft.drawFastHLine(RAIL_W, TOP_H - 1, 320 - RAIL_W, C_BORDER);
+
+  const char *titles[6] = {"RayScout-TDeck", "Alerts", "Nodes & Trackers", "Spectrum & Hunt", "RF Radar", "Quick Panel"};
+  g_tft.setFont(&fonts::Font2);
+  g_tft.setTextColor(g_scr == SCR_HOME ? C_MUTED : C_TEXT, C_RAIL);
+  g_tft.setCursor(RAIL_W + 8, 4);
+  g_tft.print(g_pagerMode ? "915MHz Pager" : titles[(int)g_scr]);
+
+  // Right status cluster: Wi-Fi + GPS sats + Graphical Battery
+  int rx = 314;
+  int bat = readBatteryPct();
+  // Graphical battery cell
+  g_tft.drawRoundRect(rx - 22, 6, 20, 11, 2, C_MUTED);
+  g_tft.fillRect(rx - 2, 9, 2, 5, C_MUTED);
+  int fillW = (bat >= 0) ? max(2, 16 * bat / 100) : 8;
+  uint16_t batCol = (bat >= 0 && bat < 25) ? C_CORAL : C_GREEN;
+  g_tft.fillRect(rx - 20, 8, fillW, 7, batCol);
+  rx -= 26;
+
+  g_tft.setFont(&fonts::Font0);
+  g_tft.setTextDatum(MR_DATUM);
+  g_tft.setTextColor(C_TEXT, C_RAIL);
+  g_tft.drawString(bat >= 0 ? (String(bat) + "%") : "--%", rx, 11);
+  rx -= 28;
+
+  // GPS sat count
+  g_tft.setTextColor(gpsOk ? C_GREEN : C_DIM, C_RAIL);
+  g_tft.drawString(gpsOk ? ("G" + String(g_gps.satellites.value())) : "G-", rx, 11);
+  rx -= 22;
+
+  // Hub link / Wi-Fi indicator
+  g_tft.setTextColor(g_st.online ? C_TEAL : C_AMBER, C_RAIL);
+  g_tft.drawString(g_pagerMode ? "LR" : (g_st.online ? "OK" : "OFF"), rx, 11);
+  g_tft.setTextDatum(TL_DATUM);
+}
+
+// --- Screen 0: Iconic CAIRN Bento Home Dashboard ---
+static void drawHomeScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 6; // 266px content width
+
+  // Top Hero Header (CAIRN Big Status Readout + Sub-line)
+  uint16_t rhCol = g_st.rhHigh > 0 ? C_CORAL : (g_st.rhWarns > 0 ? C_AMBER : (g_st.rhReachable ? C_TEXT : C_MUTED));
+  g_tft.setFont(&fonts::Font4);
+  g_tft.setTextColor(rhCol, C_BG);
+  g_tft.setCursor(x0 + 2, TOP_H + 4);
+  if (g_pagerMode) g_tft.print("PAGER RX");
+  else if (!g_st.online) g_tft.print("OFFLINE");
+  else if (g_st.rhHigh > 0) g_tft.print("HIGH ALERT");
+  else if (g_st.rhWarns > 0) g_tft.print("WARN " + String(g_st.rhWarns));
+  else g_tft.print("ALL CLEAR");
+
+  // Top-right telemetry metadata
+  g_tft.setFont(&fonts::Font0);
+  g_tft.setTextDatum(TR_DATUM);
+  g_tft.setTextColor(C_TEXT, C_BG);
+  g_tft.drawString(g_st.rhRec ? "RAYHUNTER REC" : "RAYHUNTER", 314, TOP_H + 6);
+  g_tft.setTextColor(C_MUTED, C_BG);
+  g_tft.drawString(String(g_st.driveMi, 1) + "mi  " + String(g_st.netPerMin, 0) + "/m", 314, TOP_H + 18);
+  g_tft.setTextDatum(TL_DATUM);
+
+  // Subtle status sub-bar
+  g_tft.setFont(&fonts::Font0);
+  g_tft.setTextColor(C_MUTED, C_BG);
+  g_tft.setCursor(x0 + 2, TOP_H + 31);
+  g_tft.printf("Orbic:%d%%  XIAO:%d  Up:%ldm", g_st.rhBatt >= 0 ? g_st.rhBatt : 0, g_st.xiaoCount, g_st.uptimeS / 60);
+
+  // 6 CAIRN Rounded Bento Cards (3 cols x 2 rows)
+  int cw = (w - 10) / 3; // 85px each
+  int ch = 82;
+  int r1y = TOP_H + 44;
+  int r2y = r1y + ch + 6;
+
+  auto cardBox = [&](int col, int row, const char *hdr, uint16_t hdrCol) -> int {
+    int cx = x0 + col * (cw + 5);
+    int cy = (row == 0) ? r1y : r2y;
+    g_tft.fillRoundRect(cx, cy, cw, ch, 8, C_CARD);
+    g_tft.drawRoundRect(cx, cy, cw, ch, 8, C_BORDER);
+    g_tft.fillCircle(cx + 9, cy + 10, 3, hdrCol);
+    g_tft.setFont(&fonts::Font0);
+    g_tft.setTextColor(C_MUTED, C_CARD);
+    g_tft.setCursor(cx + 16, cy + 7);
+    g_tft.print(hdr);
+    return cx;
+  };
+
+  // Card 1: BATTERY (with CAIRN green trend line)
+  {
+    int cx = cardBox(0, 0, "BATTERY", C_GREEN);
+    int bat = readBatteryPct();
+    g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_CARD);
+    g_tft.setCursor(cx + 7, r1y + 22);
+    g_tft.print(bat >= 0 ? (String(bat) + "%") : "--%");
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
+    g_tft.setCursor(cx + 7, r1y + 50);
+    g_tft.printf("%.2fV BATT", readBatteryMv() / 1000.0f);
+    g_tft.drawLine(cx + 8, r1y + 66, cx + cw - 8, r1y + 72, C_GREEN);
+  }
+  // Card 2: ALERTS (with pill count + latest preview)
+  {
+    int cx = cardBox(1, 0, "ALERTS", C_BLUE);
+    if (g_st.alertsOpen > 0) {
+      g_tft.fillRoundRect(cx + cw - 22, r1y + 5, 17, 13, 6, C_CORAL);
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CORAL); g_tft.setTextDatum(MC_DATUM);
+      g_tft.drawString(String(min(99, g_st.alertsOpen)), cx + cw - 13, r1y + 11);
+      g_tft.setTextDatum(TL_DATUM);
+    }
+    g_tft.setFont(&fonts::Font0);
+    if (!g_alerts.empty()) {
+      g_tft.setTextColor(C_TEAL, C_CARD); g_tft.setCursor(cx + 7, r1y + 24); g_tft.print(g_alerts[0].title.substring(0, 12));
+      g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(cx + 7, r1y + 36); g_tft.print(g_alerts[0].detail.substring(0, 12));
+      if (g_alerts.size() > 1) {
+        g_tft.setTextColor(C_AMBER, C_CARD); g_tft.setCursor(cx + 7, r1y + 52); g_tft.print(g_alerts[1].title.substring(0, 12));
+      }
+    } else {
+      g_tft.setTextColor(C_GREEN, C_CARD); g_tft.setCursor(cx + 7, r1y + 34); g_tft.print("No threats");
+    }
+  }
+  // Card 3: NODES (Total unique + magenta tracker badge)
+  {
+    int cx = cardBox(2, 0, "NODES", C_PINK);
+    g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_CARD);
+    g_tft.setCursor(cx + 7, r1y + 22);
+    g_tft.print(g_st.totalObs);
+    g_tft.setFont(&fonts::Font0);
+    g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(cx + 7, r1y + 50);
+    g_tft.printf("W:%d B:%d", g_st.wifi, g_st.ble);
+    g_tft.setTextColor(C_PINK, C_CARD); g_tft.setCursor(cx + 7, r1y + 62);
+    g_tft.printf("Trackers: %u", (unsigned)g_trackers.size());
+  }
+  // Card 4: GPS
+  {
+    int cx = cardBox(0, 1, "GPS", C_GREEN);
+    bool ok = g_gps.location.isValid() && g_gps.location.age() < 10000;
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(ok ? C_GREEN : C_MUTED, C_CARD);
+    g_tft.setCursor(cx + 7, r2y + 23);
+    g_tft.print(ok ? "Fix" : "Search");
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CARD);
+    g_tft.setCursor(cx + 42, r2y + 27);
+    g_tft.printf("%lu sat", (unsigned long)g_gps.satellites.value());
+    g_tft.setTextColor(C_MUTED, C_CARD);
+    g_tft.setCursor(cx + 7, r2y + 47);
+    if (ok) {
+      g_tft.printf("%.4f", g_gps.location.lat());
+      g_tft.setCursor(cx + 7, r2y + 59);
+      g_tft.printf("%.4f", g_gps.location.lng());
+    } else {
+      g_tft.print("Waiting sky");
+      g_tft.setCursor(cx + 7, r2y + 59);
+      g_tft.printf("%lu baud", (unsigned long)g_gpsBaud);
+    }
+  }
+  // Card 5: RADIO (LoRa 906.875 MHz)
+  {
+    int cx = cardBox(1, 1, "RADIO", C_AMBER);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);
+    g_tft.setCursor(cx + 7, r2y + 23);
+    g_tft.print("906.875");
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
+    g_tft.setCursor(cx + 7, r2y + 45);
+    g_tft.print("SF11 BW250");
+    g_tft.setTextColor(g_loraReady ? C_TEAL : C_CORAL, C_CARD);
+    g_tft.setCursor(cx + 7, r2y + 59);
+    g_tft.printf("LoRa:%s C:%d", g_loraReady ? "OK" : "NO", g_st.cell);
+  }
+  // Card 6: NETWORK (Orbic Link)
+  {
+    int cx = cardBox(2, 1, "NETWORK", C_TEAL);
+    g_tft.setFont(&fonts::Font0);
+    g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(cx + 7, r2y + 26);
+    g_tft.print(g_ssid.substring(0, 12));
+    g_tft.setTextColor(g_st.online ? C_GREEN : C_AMBER, C_CARD); g_tft.setCursor(cx + 7, r2y + 42);
+    g_tft.print(g_st.online ? "Hub linked" : "Reconnecting");
+    g_tft.setTextColor(C_TEAL, C_CARD); g_tft.setCursor(cx + 7, r2y + 58);
+    g_tft.print(g_pagerMode ? "Mode: Pager" : "Mode: Deck");
+  }
+}
+
+// --- Screen 1: Alerts (CAIRN Chat-List Style with Circular Badges) ---
+static void drawAlertsScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+  if (g_pagerMode) {
+    int y = TOP_H + 6;
+    if (g_pagerLog.empty()) {
+      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_MUTED, C_BG);
+      g_tft.setCursor(x0 + 18, 120); g_tft.print("Listening 906.875 MHz...");
+      return;
+    }
+    for (size_t i = 0; i < g_pagerLog.size() && i < 5; i++) {
+      const auto &m = g_pagerLog[i];
+      g_tft.fillRoundRect(x0, y, w, 38, 7, C_CARD);
+      g_tft.drawRoundRect(x0, y, w, 38, 7, C_BORDER);
+      g_tft.fillCircle(x0 + 16, y + 19, 10, C_AMBER);
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, C_AMBER); g_tft.setTextDatum(MC_DATUM);
+      g_tft.drawString("LR", x0 + 16, y + 19); g_tft.setTextDatum(TL_DATUM);
+      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(x0 + 32, y + 4);
+      g_tft.print(m.text.substring(0, 26));
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(x0 + 32, y + 23);
+      g_tft.printf("RSSI %.0f dBm  SNR %.1f dB", m.rssi, m.snr);
+      y += 41;
+    }
     return;
   }
 
-  // EFF Rayhunter Sentinel Banner (22px)
-  uint16_t rhBg  = g_st.rhHigh > 0 ? 0x4800 : (g_st.rhWarns > 0 ? 0x41E0 : (g_st.rhReachable ? 0x09C4 : C_PANEL));
-  uint16_t rhCol = g_st.rhHigh > 0 ? C_HIGH : (g_st.rhWarns > 0 ? C_WARN : (g_st.rhReachable ? C_OK : C_MUTED));
-  g_tft.fillRect(0, 22, 320, 22, rhBg);
-  g_tft.fillRect(0, 22, 4, 22, rhCol);
-  g_tft.setTextColor(rhCol);
-  g_tft.setCursor(10, 29);
-  if (!g_st.online) g_tft.print("ORBIC HUB OFFLINE ([C]=Wi-Fi, [P]=LoRa Pager)");
-  else if (!g_st.rhReachable) g_tft.print("EFF RAYHUNTER: OFFLINE");
-  else if (g_st.rhHigh > 0) g_tft.printf("RAYHUNTER HIGH ALERT (%d)!", g_st.rhHigh);
-  else if (g_st.rhWarns > 0) g_tft.printf("RAYHUNTER WARN (%d)", g_st.rhWarns);
-  else g_tft.print(g_st.rhRec ? "EFF RAYHUNTER: ALL CLEAR • REC" : "EFF RAYHUNTER: ALL CLEAR");
-  if (g_st.online && g_st.rhBatt >= 0) {
-    g_tft.setTextColor(C_TEXT);
-    g_tft.setCursor(256, 29);
-    g_tft.printf("ORB:%d%%", g_st.rhBatt);
+  int y = TOP_H + 6;
+  if (g_alerts.empty()) {
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_GREEN, C_BG);
+    g_tft.setCursor(x0 + 40, 118); g_tft.print("All clear - 0 alerts");
+    return;
   }
+  for (size_t i = 0; i < g_alerts.size() && i < 5; i++) {
+    const auto &a = g_alerts[i];
+    bool sel = ((int)i == g_selIdx);
+    uint16_t badgeCol = a.sev == "high" ? C_CORAL : (a.sev == "warn" ? C_AMBER : C_BLUE);
+    g_tft.fillRoundRect(x0, y, w, 38, 7, sel ? C_CARD_HI : C_CARD);
+    g_tft.drawRoundRect(x0, y, w, 38, 7, sel ? C_TEAL : C_BORDER);
+    g_tft.fillCircle(x0 + 16, y + 19, 11, badgeCol);
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, badgeCol); g_tft.setTextDatum(MC_DATUM);
+    g_tft.drawString(a.sev == "high" ? "HI" : (a.sev == "warn" ? "WN" : "IN"), x0 + 16, y + 19);
+    g_tft.setTextDatum(TL_DATUM);
 
-  // Body area: y = 46..212 (166px)
-  if (g_tab == TAB_RADAR) {
-    int cx = 92, cy = 129, maxR = 72;
-    for (int i = 1; i <= 3; i++) g_tft.drawCircle(cx, cy, maxR * i / 3, C_BORDER);
-    g_tft.drawFastHLine(cx - maxR, cy, maxR * 2, C_BORDER);
-    g_tft.drawFastVLine(cx, cy - maxR, maxR * 2, C_BORDER);
-    for (const auto &d : g_dots) {
-      int r = constrain(d.rssi, -100, -30);
-      int dist = max(8, (int)(((float)(r + 30) / -70.0f) * maxR));
-      float ang = ((hashStr(d.id) % 3600) / 3600.0f) * 6.28318f;
-      uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PURPLE : (d.type == "LTE" ? C_OK : C_ACCENT));
-      g_tft.fillCircle(cx + (int)(cosf(ang) * dist), cy + (int)(sinf(ang) * dist), d.drone ? 4 : 2, col);
-    }
-    g_tft.fillCircle(cx, cy, 3, C_ACCENT);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+    g_tft.setCursor(x0 + 33, y + 4); g_tft.print(a.title.substring(0, 26));
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+    g_tft.setCursor(x0 + 33, y + 24); g_tft.print(a.detail.substring(0, 36));
+    y += 41;
+  }
+}
 
-    // Right stats column (x=182..314)
-    struct StatCard { const char *k; String v; uint16_t c; };
-    StatCard sc[5] = {
-      {"WI-FI APs", String(g_st.wifi), C_ACCENT},
-      {"BLE DEVS",  String(g_st.ble),  C_PURPLE},
-      {"CELL/LORA", String(g_st.cell) + " / " + String(g_st.lora), C_OK},
-      {"DRIVE",     String(g_st.driveMi, 1) + "mi " + String(g_st.netPerMin, 0) + "/m", C_TEXT},
-      {"ALERTS",    String(g_st.alertsOpen), g_st.alertsOpen > 0 ? C_HIGH : C_OK}
-    };
-    for (int i = 0; i < 5; i++) {
-      int y = 50 + i * 32;
-      g_tft.fillRoundRect(182, y, 132, 28, 4, C_PANEL);
-      g_tft.drawRoundRect(182, y, 132, 28, 4, C_BORDER);
-      g_tft.setTextColor(C_MUTED); g_tft.setCursor(188, y + 4);  g_tft.print(sc[i].k);
-      g_tft.setTextColor(sc[i].c); g_tft.setCursor(188, y + 16); g_tft.print(sc[i].v);
-    }
-  } else if (g_tab == TAB_ALERTS) {
-    if (g_alerts.empty()) {
-      g_tft.setTextColor(C_MUTED); g_tft.setCursor(55, 125); g_tft.print("No alerts yet.");
-    } else {
-      for (size_t i = 0; i < g_alerts.size() && i < 5; i++) {
-        int y = 50 + (int)i * 32;
-        bool sel = ((int)i == g_selIdx);
-        uint16_t acc = g_alerts[i].sev == "high" ? C_HIGH : (g_alerts[i].sev == "warn" ? C_WARN : C_ACCENT);
-        g_tft.fillRoundRect(6, y, 308, 28, 4, C_PANEL);
-        g_tft.drawRoundRect(6, y, 308, 28, 4, sel ? C_ACCENT : C_BORDER);
-        g_tft.fillRect(6, y, 4, 28, acc);
-        g_tft.setTextColor(acc); g_tft.setCursor(14, y + 4); g_tft.print(g_alerts[i].title.substring(0, 44));
-        g_tft.setTextColor(C_MUTED); g_tft.setCursor(14, y + 16); g_tft.print(g_alerts[i].detail.substring(0, 48));
-      }
-    }
-  } else if (g_tab == TAB_TRACKERS) {
+// --- Screen 2: Nodes & Trackers (CAIRN Segmented Pills + Clean Rows) ---
+static void drawNodesScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+  // CAIRN segmented filter pills
+  g_tft.fillRoundRect(x0, TOP_H + 5, w, 22, 6, C_CARD);
+  g_tft.drawRoundRect(x0, TOP_H + 5, w, 22, 6, C_BORDER);
+  int hw = w / 2;
+  g_tft.fillRoundRect(x0 + 2 + g_nodeTab * hw, TOP_H + 7, hw - 4, 18, 5, C_TEAL_BG);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextDatum(MC_DATUM);
+  g_tft.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_tft.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, TOP_H + 16);
+  g_tft.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_tft.drawString("Live RF (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, TOP_H + 16);
+  g_tft.setTextDatum(TL_DATUM);
+
+  int y = TOP_H + 32;
+  if (g_nodeTab == 0) {
     if (g_trackers.empty()) {
-      g_tft.setTextColor(C_MUTED); g_tft.setCursor(28, 125); g_tft.print("No BLE Trackers (AirTag/Tile) seen yet.");
-    } else {
-      for (size_t i = 0; i < g_trackers.size() && i < 5; i++) {
-        int y = 50 + (int)i * 32;
-        bool sel = ((int)i == g_selIdx);
-        uint16_t tc = g_trackers[i].trend == "closer" ? C_HIGH : (g_trackers[i].trend == "away" ? C_OK : C_ACCENT);
-        g_tft.fillRoundRect(6, y, 308, 28, 4, C_PANEL);
-        g_tft.drawRoundRect(6, y, 308, 28, 4, sel ? C_OK : C_BORDER);
-        g_tft.setTextColor(C_TEXT); g_tft.setCursor(12, y + 4); g_tft.print(g_trackers[i].kind + " " + g_trackers[i].id);
-        g_tft.setTextColor(tc); g_tft.setCursor(12, y + 16);
-        g_tft.printf("%d dBm [%s]  Enter=HUNT", g_trackers[i].rssi, g_trackers[i].trend.c_str());
-      }
+      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_MUTED, C_BG);
+      g_tft.setCursor(x0 + 18, 120); g_tft.print("No AirTag/Tile detected");
+      return;
     }
-  } else if (g_tab == TAB_GEIGER) {
-    if (g_huntId.isEmpty()) {
-      g_tft.setTextColor(C_MUTED); g_tft.setCursor(24, 120); g_tft.print("Select a Tracker/Alert + Enter to Hunt!");
-    } else {
-      g_tft.setTextColor(C_ACCENT); g_tft.setCursor(10, 52); g_tft.print("HUNT: " + g_huntName.substring(0, 20) + " (" + g_huntId + ")");
-      uint16_t rc = g_huntRssi >= -55 ? C_HIGH : (g_huntRssi >= -75 ? C_WARN : C_OK);
-      g_tft.setTextSize(3); g_tft.setTextColor(rc); g_tft.setCursor(80, 72); g_tft.printf("%d dBm", g_huntRssi);
-      g_tft.setTextSize(1);
-      int pct = constrain((g_huntRssi + 100) * 100 / 65, 4, 100);
-      g_tft.drawRoundRect(10, 106, 300, 16, 4, C_BORDER);
-      g_tft.fillRoundRect(12, 108, 296 * pct / 100, 12, 3, rc);
+    for (size_t i = 0; i < g_trackers.size() && i < 5; i++) {
+      const auto &t = g_trackers[i];
+      bool sel = ((int)i == g_selIdx);
+      uint16_t tc = t.trend == "closer" ? C_CORAL : (t.trend == "away" ? C_GREEN : C_TEAL);
+      g_tft.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
+      g_tft.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
+      g_tft.fillCircle(x0 + 12, y + 17, 4, tc);
+      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+      g_tft.setCursor(x0 + 22, y + 3); g_tft.print(t.kind.substring(0, 14));
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+      g_tft.setCursor(x0 + 22, y + 21); g_tft.print(t.id);
+      g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(tc, sel ? C_CARD_HI : C_CARD);
+      g_tft.drawString(String(t.rssi) + "dBm " + t.trend, x0 + w - 8, y + 17);
+      g_tft.setTextDatum(TL_DATUM);
+      y += 37;
+    }
+  } else {
+    for (size_t i = 0; i < g_dots.size() && i < 5; i++) {
+      const auto &d = g_dots[i];
+      bool sel = ((int)i == g_selIdx);
+      uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
+      g_tft.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
+      g_tft.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
+      g_tft.fillCircle(x0 + 12, y + 17, 4, col);
+      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+      g_tft.setCursor(x0 + 22, y + 3); g_tft.print((d.name.length() ? d.name : d.id).substring(0, 18));
+      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+      g_tft.setCursor(x0 + 22, y + 21); g_tft.print(d.type + " " + d.id);
+      g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(C_TEAL, sel ? C_CARD_HI : C_CARD);
+      g_tft.drawString(String(d.rssi) + " dBm", x0 + w - 8, y + 17);
+      g_tft.setTextDatum(TL_DATUM);
+      y += 37;
+    }
+  }
+}
 
-      // Rolling RSSI sparkline
-      g_tft.fillRect(10, 130, 300, 74, C_PANEL);
-      g_tft.drawRect(10, 130, 300, 74, C_BORDER);
-      for (size_t i = 1; i < g_huntHist.size(); i++) {
-        int x0 = 14 + (int)((i - 1) * 292 / max((size_t)1, g_huntHist.size() - 1));
-        int x1 = 14 + (int)(i * 292 / max((size_t)1, g_huntHist.size() - 1));
-        int y0 = 200 - constrain((g_huntHist[i - 1] + 100) * 66 / 65, 2, 66);
-        int y1 = 200 - constrain((g_huntHist[i] + 100) * 66 / 65, 2, 66);
-        g_tft.drawLine(x0, y0, x1, y1, C_OK);
+// --- Screen 3: CAIRN Spectrum Oscilloscope + Thermal Waterfall / Geiger Hunt ---
+static void drawSpectrumScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+
+  // 4 CAIRN Metric Mini-Cards across top
+  int mw = (w - 9) / 4;
+  int my = TOP_H + 5;
+  int nowVal = g_specTrace.empty() ? -98 : g_specTrace.back();
+  int bestVal = g_huntId.isEmpty() ? nowVal : g_huntBest;
+  struct MBox { const char *k; String v; uint16_t c; };
+  MBox mb[4] = {
+    {"NOW",   String(nowVal), C_TEXT},
+    {"PEAK",  String(bestVal), C_AMBER},
+    {"TREND", g_huntId.isEmpty() ? "LIVE" : g_huntTrend.substring(0, 5), g_huntTrend == "closer" ? C_CORAL : C_TEAL},
+    {"MODE",  g_huntId.isEmpty() ? "BAND" : "HUNT", C_GREEN}
+  };
+  for (int i = 0; i < 4; i++) {
+    int bx = x0 + i * (mw + 3);
+    g_tft.fillRoundRect(bx, my, mw, 32, 5, C_CARD);
+    g_tft.drawRoundRect(bx, my, mw, 32, 5, C_BORDER);
+    g_tft.setFont(&fonts::Font0); g_tft.setTextDatum(TC_DATUM);
+    g_tft.setTextColor(C_MUTED, C_CARD); g_tft.drawString(mb[i].k, bx + mw / 2, my + 4);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(mb[i].c, C_CARD);
+    g_tft.drawString(mb[i].v, bx + mw / 2, my + 14);
+  }
+  g_tft.setTextDatum(TL_DATUM);
+
+  // Target subtitle
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.setCursor(x0 + 2, my + 36);
+  g_tft.print(g_huntId.isEmpty() ? "Live Peak RF Activity (Select a Node to Geiger Hunt)" : ("HUNTING: " + g_huntName + " (" + g_huntId + ")").substring(0, 44));
+
+  // Upper Oscilloscope Box (CAIRN teal trace + amber dashed threshold)
+  int gy = my + 48, gh = 72;
+  g_tft.fillRoundRect(x0, gy, w, gh, 6, C_BG);
+  g_tft.drawRoundRect(x0, gy, w, gh, 6, C_BORDER);
+  for (int x = x0 + 4; x < x0 + w - 4; x += 6) g_tft.drawFastHLine(x, gy + 18, 3, C_AMBER);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_DIM, C_BG);
+  g_tft.setCursor(x0 + 4, gy + 6);  g_tft.print("-45");
+  g_tft.setCursor(x0 + 4, gy + 32); g_tft.print("-70");
+  g_tft.setCursor(x0 + 4, gy + 58); g_tft.print("-95");
+
+  for (size_t i = 1; i < g_specTrace.size(); i++) {
+    int x1 = x0 + 24 + (int)((i - 1) * (w - 28) / max(1, WF_COLS - 1));
+    int x2 = x0 + 24 + (int)(i * (w - 28) / max(1, WF_COLS - 1));
+    int y1 = gy + gh - 4 - constrain((g_specTrace[i - 1] + 105) * (gh - 8) / 65, 2, gh - 8);
+    int y2 = gy + gh - 4 - constrain((g_specTrace[i] + 105) * (gh - 8) / 65, 2, gh - 8);
+    g_tft.drawLine(x1, y1, x2, y2, C_TEAL);
+  }
+
+  // Lower Thermal Waterfall Spectrogram (CAIRN Signature!)
+  int wy = gy + gh + 5, wh = 234 - wy;
+  g_tft.fillRoundRect(x0, wy, w, wh, 6, C_BG);
+  g_tft.drawRoundRect(x0, wy, w, wh, 6, C_BORDER);
+  int cellW = max(2, (w - 6) / WF_COLS);
+  int cellH = max(2, (wh - 6) / WF_ROWS);
+  for (int r = 0; r < WF_ROWS && (wy + 3 + r * cellH) < (wy + wh - 3); r++) {
+    for (int c = 0; c < WF_COLS; c++) {
+      uint8_t v = g_waterfall[r][c];
+      if (v >= 35) {
+        g_tft.fillRect(x0 + 3 + c * cellW, wy + 3 + r * cellH, cellW, cellH, heatColor(v));
       }
     }
   }
+}
 
-  // Bottom tab bar (26px, y=214..240)
-  const char *tabs[4] = {"1:RADAR", "2:ALERT", "3:TRACK", "4:HUNT"};
-  g_tft.fillRect(0, 214, 320, 26, C_PANEL);
-  g_tft.drawFastHLine(0, 214, 320, C_BORDER);
+// --- Screen 4: CAIRN Dark RF Radar / Position ---
+static void drawRadarScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+  int cx = x0 + w / 2, cy = TOP_H + (240 - TOP_H) / 2;
+  int maxR = 88;
+
+  for (int i = 1; i <= 3; i++) g_tft.drawCircle(cx, cy, maxR * i / 3, C_BORDER);
+  g_tft.drawFastHLine(cx - maxR, cy, maxR * 2, C_BORDER);
+  g_tft.drawFastVLine(cx, cy - maxR, maxR * 2, C_BORDER);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG);
+  g_tft.setCursor(cx - 3, cy - maxR - 10); g_tft.print("N");
+
+  for (const auto &d : g_dots) {
+    int r = constrain(d.rssi, -100, -30);
+    int dist = max(10, (int)(((float)(r + 30) / -70.0f) * maxR));
+    float ang = ((hashStr(d.id) % 3600) / 3600.0f) * 6.28318f;
+    uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
+    g_tft.fillCircle(cx + (int)(cosf(ang) * dist), cy + (int)(sinf(ang) * dist), d.drone ? 5 : 3, col);
+  }
+  g_tft.fillCircle(cx, cy, 4, C_TEAL);
+  g_tft.fillCircle(cx, cy, 2, C_TEXT);
+
+  // Bottom-left CAIRN pill count
+  g_tft.fillRoundRect(x0 + 4, 214, 108, 20, 10, C_CARD);
+  g_tft.drawRoundRect(x0 + 4, 214, 108, 20, 10, C_BORDER);
+  g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(x0 + 14, 220);
+  g_tft.printf("%u signals live", (unsigned)g_dots.size());
+}
+
+// --- Screen 5: CAIRN Quick Panel (4x2 Tiles + Teal Sliders!) ---
+static void drawQuickPanelScreen() {
+  int x0 = RAIL_W + 8, w = 320 - x0 - 8;
+  g_tft.fillRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_RAIL);
+  g_tft.drawRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_BORDER);
+
+  struct QTile { const char *name; const char *sub; bool on; };
+  QTile tiles[4] = {
+    {"Wi-Fi",  g_st.online ? "Linked" : "Setup",  g_st.online},
+    {"LoRa",   g_loraReady ? "906.87" : "Off",    g_loraReady},
+    {"Pager",  g_pagerMode ? "RX On"  : "Off",    g_pagerMode},
+    {"Setup",  "Config",                           false}
+  };
+  int tw = (w - 15) / 4, th = 54, ty = TOP_H + 12;
   for (int i = 0; i < 4; i++) {
-    bool act = ((int)g_tab == i);
-    if (act) {
-      g_tft.fillRect(i * 80 + 1, 215, 78, 24, 0x1148);
-      g_tft.drawRect(i * 80 + 1, 215, 78, 24, C_ACCENT);
-    }
-    g_tft.setTextColor(act ? C_ACCENT : C_MUTED);
-    g_tft.setCursor(i * 80 + 16, 223);
-    g_tft.print(tabs[i]);
+    int tx = x0 + 3 + i * (tw + 3);
+    bool sel = (g_selIdx == i);
+    uint16_t bg = tiles[i].on ? C_TEAL_BG : C_CARD;
+    g_tft.fillRoundRect(tx, ty, tw, th, 8, bg);
+    g_tft.drawRoundRect(tx, ty, tw, th, 8, sel ? C_TEAL : (tiles[i].on ? C_TEAL : C_BORDER));
+    g_tft.fillCircle(tx + 12, ty + 14, 4, tiles[i].on ? C_TEAL : C_MUTED);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, bg); g_tft.setCursor(tx + 6, ty + 24);
+    g_tft.print(tiles[i].name);
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(tiles[i].on ? C_TEAL : C_MUTED, bg); g_tft.setCursor(tx + 6, ty + 41);
+    g_tft.print(tiles[i].sub);
+  }
+
+  // CAIRN Brightness & Keyboard Light Sliders (with crisp white circular knob!)
+  auto drawSlider = [&](int y, const char *lbl, uint8_t pct) {
+    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_RAIL); g_tft.setCursor(x0 + 6, y); g_tft.print(lbl);
+    int sx = x0 + 46, sw = w - 88;
+    g_tft.fillRoundRect(sx, y + 1, sw, 6, 3, C_CARD_HI);
+    int fw = max(6, sw * pct / 100);
+    g_tft.fillRoundRect(sx, y + 1, fw, 6, 3, C_TEAL);
+    g_tft.fillCircle(sx + fw, y + 4, 7, C_TEXT);
+    g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(C_TEXT, C_RAIL);
+    g_tft.drawString(String(pct) + "%", x0 + w - 4, y + 4);
+    g_tft.setTextDatum(TL_DATUM);
+  };
+  drawSlider(ty + 74,  "DISP", g_brightness);
+  drawSlider(ty + 108, "KEYS", g_kbLight);
+
+  // CAIRN Footer Telemetry Line
+  g_tft.drawFastHLine(x0 + 4, 200, w - 8, C_BORDER);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_RAIL);
+  g_tft.setCursor(x0 + 6, 208);
+  g_tft.printf("RayScout OS v0.7 • Nodes: %d • Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
+  g_tft.setTextColor(C_TEAL, C_RAIL); g_tft.setCursor(x0 + 6, 220);
+  g_tft.print("[1-6] Screens  [B] Bright  [P] Pager  [C] Wi-Fi");
+}
+
+static void renderAll() {
+  digitalWrite(TDECK_LORA_CS, HIGH);
+  digitalWrite(TDECK_SD_CS, HIGH);
+  g_tft.startWrite();
+  g_tft.fillRect(RAIL_W, TOP_H, 320 - RAIL_W, 240 - TOP_H, C_BG);
+  drawCairnChrome();
+  switch (g_scr) {
+    case SCR_HOME:     drawHomeScreen(); break;
+    case SCR_ALERTS:   drawAlertsScreen(); break;
+    case SCR_NODES:    drawNodesScreen(); break;
+    case SCR_SPECTRUM: drawSpectrumScreen(); break;
+    case SCR_RADAR:    drawRadarScreen(); break;
+    case SCR_QUICK:    drawQuickPanelScreen(); break;
   }
   g_tft.endWrite();
   g_dirty = false;
 }
 
+static void launchHuntFromSelection() {
+  if (g_scr == SCR_NODES && g_nodeTab == 0 && (size_t)g_selIdx < g_trackers.size()) {
+    g_huntId = g_trackers[g_selIdx].id; g_huntName = g_trackers[g_selIdx].kind;
+    g_scr = SCR_SPECTRUM; pollOrbicHub();
+  } else if (g_scr == SCR_NODES && g_nodeTab == 1 && (size_t)g_selIdx < g_dots.size()) {
+    g_huntId = g_dots[g_selIdx].id; g_huntName = g_dots[g_selIdx].name.length() ? g_dots[g_selIdx].name : g_dots[g_selIdx].id;
+    g_scr = SCR_SPECTRUM; pollOrbicHub();
+  } else if (g_scr == SCR_ALERTS && (size_t)g_selIdx < g_alerts.size() && !g_alerts[g_selIdx].devId.isEmpty()) {
+    g_huntId = g_alerts[g_selIdx].devId; g_huntName = g_alerts[g_selIdx].title;
+    g_scr = SCR_SPECTRUM; pollOrbicHub();
+  }
+}
+
 static void handleInputs() {
+  // 1. Capacitive Touch (GT911 on T-Deck Plus)
+  int tx, ty;
+  if (readTouch(tx, ty)) {
+    if (tx < RAIL_W) {
+      g_scr = (CairnScreen)constrain(ty / 40, 0, 5);
+      g_selIdx = 0;
+      pollOrbicHub();
+      return;
+    }
+    if (g_scr == SCR_NODES && ty >= TOP_H + 5 && ty <= TOP_H + 30) {
+      g_nodeTab = (tx < (RAIL_W + (320 - RAIL_W) / 2)) ? 0 : 1;
+      g_selIdx = 0; pollOrbicHub(); return;
+    }
+    if (g_scr == SCR_NODES && ty > TOP_H + 32) {
+      g_selIdx = constrain((ty - (TOP_H + 32)) / 37, 0, 4);
+      launchHuntFromSelection(); return;
+    }
+    if (g_scr == SCR_ALERTS && ty > TOP_H + 6) {
+      g_selIdx = constrain((ty - (TOP_H + 6)) / 41, 0, 4);
+      launchHuntFromSelection(); return;
+    }
+    if (g_scr == SCR_QUICK) {
+      if (ty >= TOP_H + 10 && ty <= TOP_H + 70) {
+        int ti = constrain((tx - RAIL_W - 8) / 66, 0, 3);
+        if (ti == 0 || ti == 3) runSetupMode();
+        else if (ti == 2) { g_pagerMode = !g_pagerMode; saveConfig(); g_dirty = true; }
+      } else if (ty >= TOP_H + 75 && ty <= TOP_H + 105) {
+        g_brightness = constrain((tx - (RAIL_W + 54)) * 100 / 176, 15, 100);
+        applyLights(); saveConfig(); g_dirty = true;
+      } else if (ty >= TOP_H + 110 && ty <= TOP_H + 140) {
+        g_kbLight = constrain((tx - (RAIL_W + 54)) * 100 / 176, 0, 100);
+        applyLights(); saveConfig(); g_dirty = true;
+      }
+      return;
+    }
+  }
+
+  // 2. QWERTY Keyboard + Edge-Triggered Hall-Effect Trackball
   char k = readKeyboard();
   uint8_t up = digitalRead(TDECK_TB_UP), dn = digitalRead(TDECK_TB_DOWN);
   uint8_t lt = digitalRead(TDECK_TB_LEFT), rt = digitalRead(TDECK_TB_RIGHT);
   uint8_t ck = digitalRead(TDECK_TB_CLICK);
+  uint32_t now = millis();
 
-  bool goUp = (up == LOW && g_tbPrevUp == HIGH) || k == 'w' || k == 'W';
-  bool goDn = (dn == LOW && g_tbPrevDn == HIGH) || k == 's' || k == 'S';
-  bool goLt = (lt == LOW && g_tbPrevLt == HIGH);
-  bool goRt = (rt == LOW && g_tbPrevRt == HIGH);
-  bool goOk = (ck == LOW && g_tbPrevClk == HIGH) || k == '\r' || k == '\n';
+  bool tbReady = (now - g_lastTbMs) > 150;
+  bool goUp = (tbReady && up != g_tbPrevUp) || k == 'w' || k == 'W';
+  bool goDn = (tbReady && dn != g_tbPrevDn) || k == 's' || k == 'S';
+  bool goLt = (tbReady && lt != g_tbPrevLt) || k == 'a' || k == 'A';
+  bool goRt = (tbReady && rt != g_tbPrevRt) || k == 'd' || k == 'D';
+  bool goOk = (tbReady && ck == LOW && g_tbPrevClk == HIGH) || k == '\r' || k == '\n';
+  if (up != g_tbPrevUp || dn != g_tbPrevDn || lt != g_tbPrevLt || rt != g_tbPrevRt || (ck == LOW && g_tbPrevClk == HIGH)) {
+    g_lastTbMs = now;
+  }
   g_tbPrevUp = up; g_tbPrevDn = dn; g_tbPrevLt = lt; g_tbPrevRt = rt; g_tbPrevClk = ck;
 
-  if (k == '1') { g_tab = TAB_RADAR; g_selIdx = 0; g_dirty = true; }
-  else if (k == '2') { g_tab = TAB_ALERTS; g_selIdx = 0; pollOrbicHub(); }
-  else if (k == '3') { g_tab = TAB_TRACKERS; g_selIdx = 0; pollOrbicHub(); }
-  else if (k == '4') { g_tab = TAB_GEIGER; pollOrbicHub(); }
-  else if (k == 'b' || k == 'B') { g_brightLevel = (g_brightLevel + 1) % 3; applyBacklight(); }
-  else if (k == 'c' || k == 'C') { runSetupMode(); }
-  else if (k == 'p' || k == 'P') {
-    g_pagerMode = !g_pagerMode;
-    saveConfig();
+  if (k >= '1' && k <= '6') { g_scr = (CairnScreen)(k - '1'); g_selIdx = 0; pollOrbicHub(); return; }
+  if (k == 'b' || k == 'B') { g_brightness = (g_brightness >= 95) ? 25 : (g_brightness + 25); applyLights(); saveConfig(); g_dirty = true; }
+  if (k == 'c' || k == 'C') { runSetupMode(); return; }
+  if (k == 'p' || k == 'P') {
+    g_pagerMode = !g_pagerMode; saveConfig();
     if (!g_pagerMode && WiFi.status() != WL_CONNECTED) WiFi.begin(g_ssid.c_str(), g_pass.c_str());
     g_dirty = true;
   }
+  if (k == ' ' && g_scr == SCR_NODES) { g_nodeTab = 1 - g_nodeTab; g_selIdx = 0; pollOrbicHub(); }
 
-  if (goLt) { g_tab = (DeckTab)(((int)g_tab + 3) % 4); g_selIdx = 0; g_dirty = true; }
-  if (goRt) { g_tab = (DeckTab)(((int)g_tab + 1) % 4); g_selIdx = 0; g_dirty = true; }
+  if (goLt) { g_scr = (CairnScreen)(((int)g_scr + 5) % 6); g_selIdx = 0; pollOrbicHub(); }
+  if (goRt) { g_scr = (CairnScreen)(((int)g_scr + 1) % 6); g_selIdx = 0; pollOrbicHub(); }
   if (goUp) { g_selIdx = max(0, g_selIdx - 1); g_dirty = true; }
   if (goDn) { g_selIdx = min(4, g_selIdx + 1); g_dirty = true; }
   if (goOk) {
-    if (g_tab == TAB_TRACKERS && (size_t)g_selIdx < g_trackers.size()) {
-      g_huntId = g_trackers[g_selIdx].id;
-      g_huntName = g_trackers[g_selIdx].kind;
-      g_tab = TAB_GEIGER;
-      pollOrbicHub();
-    } else if (g_tab == TAB_ALERTS && (size_t)g_selIdx < g_alerts.size() && !g_alerts[g_selIdx].devId.isEmpty()) {
-      g_huntId = g_alerts[g_selIdx].devId;
-      g_huntName = g_alerts[g_selIdx].title;
-      g_tab = TAB_GEIGER;
-      pollOrbicHub();
+    if (g_scr == SCR_QUICK) {
+      if (g_selIdx == 2) { g_pagerMode = !g_pagerMode; saveConfig(); g_dirty = true; }
+      else if (g_selIdx == 0 || g_selIdx == 3) runSetupMode();
+    } else {
+      launchHuntFromSelection();
     }
   }
 }
 
 void setup() {
   Serial.begin(115200);
-
-  // 1. CRITICAL: Power on T-Deck peripheral rail first!
   pinMode(TDECK_POWERON, OUTPUT);
   digitalWrite(TDECK_POWERON, HIGH);
   delay(500);
 
-  // 2. Deselect ALL 3 shared SPI devices before SPI.begin()
   pinMode(TDECK_TFT_CS, OUTPUT);  digitalWrite(TDECK_TFT_CS, HIGH);
   pinMode(TDECK_SD_CS, OUTPUT);   digitalWrite(TDECK_SD_CS, HIGH);
   pinMode(TDECK_LORA_CS, OUTPUT); digitalWrite(TDECK_LORA_CS, HIGH);
-  pinMode(TDECK_TFT_BL, OUTPUT);
 
   pinMode(TDECK_TB_UP, INPUT_PULLUP);
   pinMode(TDECK_TB_DOWN, INPUT_PULLUP);
   pinMode(TDECK_TB_LEFT, INPUT_PULLUP);
   pinMode(TDECK_TB_RIGHT, INPUT_PULLUP);
   pinMode(TDECK_TB_CLICK, INPUT_PULLUP);
-  g_tbPrevUp  = digitalRead(TDECK_TB_UP);
-  g_tbPrevDn  = digitalRead(TDECK_TB_DOWN);
-  g_tbPrevLt  = digitalRead(TDECK_TB_LEFT);
-  g_tbPrevRt  = digitalRead(TDECK_TB_RIGHT);
+  g_tbPrevUp = digitalRead(TDECK_TB_UP); g_tbPrevDn = digitalRead(TDECK_TB_DOWN);
+  g_tbPrevLt = digitalRead(TDECK_TB_LEFT); g_tbPrevRt = digitalRead(TDECK_TB_RIGHT);
   g_tbPrevClk = digitalRead(TDECK_TB_CLICK);
 
   Wire.begin(TDECK_I2C_SDA, TDECK_I2C_SCL);
   SPI.begin(TDECK_SPI_SCK, TDECK_SPI_MISO, TDECK_SPI_MOSI);
 
+  loadConfig();
   g_tft.init();
   g_tft.setRotation(1);
-  applyBacklight();
+  applyLights();
+  initTouchGT911();
 
-  // Boot splash
+  // RayScout Branded Radar Sweep Boot Splash
   g_tft.fillScreen(C_BG);
-  g_tft.setTextColor(C_ACCENT); g_tft.setTextSize(2); g_tft.setCursor(38, 86);
-  g_tft.print("RAYSCOUT T-DECK v0.6");
-  g_tft.setTextColor(C_MUTED); g_tft.setTextSize(1); g_tft.setCursor(46, 118);
-  g_tft.print("Orbic RC400L Pocket Cyberdeck + LoRa");
+  g_tft.drawCircle(160, 74, 34, C_TEAL);
+  g_tft.drawCircle(160, 74, 22, C_BORDER);
+  g_tft.drawCircle(160, 74, 11, C_BORDER);
+  g_tft.fillTriangle(160, 74, 160, 42, 188, 58, C_TEAL_BG);
+  g_tft.drawLine(160, 74, 188, 58, C_GREEN);
+  g_tft.fillCircle(160, 74, 4, C_GREEN);
+  g_tft.setTextDatum(MC_DATUM);
+  g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_BG); g_tft.drawString("RAYSCOUT", 160, 134);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.drawString("RF SENTINEL v0.7  //  T-DECK PLUS", 160, 158);
+  g_tft.setTextDatum(TL_DATUM);
 
-  loadConfig();
   Serial1.begin(g_gpsBaud, SERIAL_8N1, TDECK_GPS_RX, TDECK_GPS_TX);
   initLoRa();
 
-  // Hold trackball click at boot OR unconfigured SSID -> Setup
   if (digitalRead(TDECK_TB_CLICK) == LOW || (!g_pagerMode && g_ssid == "Orbic-Speed-4G")) {
     runSetupMode();
   }
 
   if (!g_pagerMode) {
-    g_tft.setCursor(46, 138);
-    g_tft.setTextColor(C_OK);
-    g_tft.print("Joining Orbic: " + g_ssid);
     WiFi.mode(WIFI_STA);
     WiFi.begin(g_ssid.c_str(), g_pass.c_str());
     uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 10000) {
-      drainGPS();
-      delay(150);
-    }
-    if (WiFi.status() == WL_CONNECTED) {
-      pollOrbicHub();
-    }
+    while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 9000) { drainGPS(); delay(150); }
+    if (WiFi.status() == WL_CONNECTED) pollOrbicHub();
   }
   g_dirty = true;
 }
@@ -950,23 +1402,19 @@ void loop() {
 
   uint32_t now = millis();
   if (!g_pagerMode) {
-    uint32_t pollInt = (g_tab == TAB_GEIGER) ? TDECK_GEIGER_MS : TDECK_POLL_MS;
+    uint32_t pollInt = (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) ? TDECK_GEIGER_MS : TDECK_POLL_MS;
     if ((now - g_lastPoll) >= pollInt) {
       g_lastPoll = now;
-      if (WiFi.status() != WL_CONNECTED) {
-        WiFi.reconnect();
-      } else {
-        pollOrbicHub();
-      }
+      if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
+      else pollOrbicHub();
     }
-    // Every 14s (outside fast Geiger hunting), sweep BLE 5.0 + push BLE/LoRa/GPS batch to Orbic
-    if (g_tab != TAB_GEIGER && (now - g_lastSensorSync) >= 14000) {
+    if (g_scr != SCR_SPECTRUM && (now - g_lastSensorSync) >= 14000) {
       g_lastSensorSync = now;
       runQuickBLEScan();
       pushSensorBatchToOrbic();
     }
   }
 
-  if (g_dirty) drawScreen();
+  if (g_dirty) renderAll();
   delay(20);
 }

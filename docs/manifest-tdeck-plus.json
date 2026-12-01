@@ -1,6 +1,6 @@
 {
   "name": "RayScout — LilyGO T-Deck / T-Deck Plus Cyberdeck",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
