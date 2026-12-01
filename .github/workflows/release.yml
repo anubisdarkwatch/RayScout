@@ -47,7 +47,7 @@ jobs:
 
       - name: Build pre-compiled XIAO, Wio-SX1262, T-Deck Plus & M5Stack Tab5 binaries
         run: |
-          pip install platformio
+          pip install platformio intelhex
           pio run -d xiao-sensor -e xiao_esp32s3
           pio run -d xiao-sensor -e xiao_esp32s3_sx1262
           pio run -d tdeck-cyberdeck -e tdeck_plus

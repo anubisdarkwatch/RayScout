@@ -449,6 +449,12 @@ static void runSetupMode() {
   srv.begin();
   drawSetup();
 
+  // Trackball uses Hall-effect sensors that can rest at either HIGH or LOW — must edge-trigger!
+  uint8_t prevUp  = digitalRead(TDECK_TB_UP);
+  uint8_t prevDn  = digitalRead(TDECK_TB_DOWN);
+  uint8_t prevClk = digitalRead(TDECK_TB_CLICK);
+  uint32_t lastTbMs = 0;
+
   while (!done) {
     dns.processNextRequest();
     srv.handleClient();
@@ -474,14 +480,27 @@ static void runSetupMode() {
       }
       drawSetup();
     }
-    if (digitalRead(TDECK_TB_DOWN) == LOW) { field = (field + 1) % 4; drawSetup(); delay(180); }
-    if (digitalRead(TDECK_TB_UP) == LOW)   { field = (field + 3) % 4; drawSetup(); delay(180); }
-    if (digitalRead(TDECK_TB_CLICK) == LOW) {
+
+    uint8_t curUp  = digitalRead(TDECK_TB_UP);
+    uint8_t curDn  = digitalRead(TDECK_TB_DOWN);
+    uint8_t curClk = digitalRead(TDECK_TB_CLICK);
+    uint32_t nowMs = millis();
+
+    if (curDn != prevDn && (nowMs - lastTbMs) > 150) {
+      field = (field + 1) % 4;
+      lastTbMs = nowMs;
+      drawSetup();
+    } else if (curUp != prevUp && (nowMs - lastTbMs) > 150) {
+      field = (field + 3) % 4;
+      lastTbMs = nowMs;
+      drawSetup();
+    } else if (curClk == LOW && prevClk == HIGH && (nowMs - lastTbMs) > 200) {
+      lastTbMs = nowMs;
       if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
       else if (field == 3) { g_pagerMode = true; saveConfig(); done = true; }
       else { field = (field + 1) % 4; drawSetup(); }
-      delay(220);
     }
+    prevUp = curUp; prevDn = curDn; prevClk = curClk;
     delay(15);
   }
   delay(600);
@@ -877,6 +896,11 @@ void setup() {
   pinMode(TDECK_TB_LEFT, INPUT_PULLUP);
   pinMode(TDECK_TB_RIGHT, INPUT_PULLUP);
   pinMode(TDECK_TB_CLICK, INPUT_PULLUP);
+  g_tbPrevUp  = digitalRead(TDECK_TB_UP);
+  g_tbPrevDn  = digitalRead(TDECK_TB_DOWN);
+  g_tbPrevLt  = digitalRead(TDECK_TB_LEFT);
+  g_tbPrevRt  = digitalRead(TDECK_TB_RIGHT);
+  g_tbPrevClk = digitalRead(TDECK_TB_CLICK);
 
   Wire.begin(TDECK_I2C_SDA, TDECK_I2C_SCL);
   SPI.begin(TDECK_SPI_SCK, TDECK_SPI_MISO, TDECK_SPI_MOSI);
