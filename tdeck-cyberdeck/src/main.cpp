@@ -176,9 +176,13 @@ static const int WF_ROWS = 28;
 static const int WF_COLS = 48;
 static uint8_t g_waterfall[WF_ROWS][WF_COLS];
 
-// Trackball Hall-effect edge state
+// Trackball Hall-effect edge state & smooth list scroll
 static uint8_t g_tbPrevUp = 1, g_tbPrevDn = 1, g_tbPrevLt = 1, g_tbPrevRt = 1, g_tbPrevClk = 1;
 static uint32_t g_lastTbMs = 0;
+static uint32_t g_lastUserInputMs = 0;
+static int g_nodesScroll = 0;
+static int g_alertsScroll = 0;
+static bool g_needPoll = false;
 
 ICACHE_RAM_ATTR void onLoRaRx() { g_loraRxFlag = true; }
 
@@ -667,10 +671,10 @@ static void pollOrbicHub() {
   // Always refresh alerts & trackers lightly for rail badges
   if (g_scr == SCR_HOME || g_scr == SCR_ALERTS) {
     JsonDocument ad;
-    if (httpGetJson("/api/v1/alerts?limit=8", ad)) {
+    if (httpGetJson("/api/v1/alerts?limit=14", ad)) {
       g_alerts.clear();
       for (JsonObject a : ad.as<JsonArray>()) {
-        if (g_alerts.size() >= 6) break;
+        if (g_alerts.size() >= 14) break;
         AlertRow r; r.id = String(a["id"]|""); r.sev = String(a["severity"]|"info");
         r.title = String(a["title"]|""); r.detail = String(a["detail"]|""); r.devId = String(a["device_id"]|"");
         g_alerts.push_back(r);
@@ -682,14 +686,14 @@ static void pollOrbicHub() {
     if (httpGetJson("/api/v1/trackers", td)) {
       g_trackers.clear();
       for (JsonObject t : td.as<JsonArray>()) {
-        if (g_trackers.size() >= 6) break;
+        if (g_trackers.size() >= 16) break;
         TrackerRow r; r.id = String(t["id"]|""); r.kind = String(t["kind"]|"Tracker");
         r.trend = String(t["trend"]|"steady"); r.rssi = t["rssi"]|-90; r.best = t["best_rssi"]|-90; r.durS = t["duration_s"]|0;
         g_trackers.push_back(r);
       }
     }
   }
-  if (g_scr == SCR_RADAR || (g_scr == SCR_NODES && g_nodeTab == 1) || (g_scr == SCR_SPECTRUM && g_huntId.isEmpty())) {
+  if (g_scr == SCR_RADAR || g_scr == SCR_NODES || (g_scr == SCR_SPECTRUM && g_huntId.isEmpty())) {
     JsonDocument od;
     if (httpGetJson("/api/v1/observations?limit=35", od)) {
       g_dots.clear();
@@ -979,111 +983,165 @@ static void drawHomeScreen() {
   }
 }
 
-// --- Screen 1: Alerts (CAIRN Chat-List Style with Circular Badges) ---
-static void drawAlertsScreen() {
+static void drawMiniScrollBar(int x, int yTop, int trackH, int scrollIdx, int visCnt, int totalCnt) {
+  if (totalCnt <= visCnt || trackH < 16) return;
+  g_canvas.fillRoundRect(x, yTop, 4, trackH, 2, C_CARD_HI);
+  int thumbH = max(14, trackH * visCnt / totalCnt);
+  int maxScr = max(1, totalCnt - visCnt);
+  int thumbY = yTop + (trackH - thumbH) * constrain(scrollIdx, 0, maxScr) / maxScr;
+  g_canvas.fillRoundRect(x, thumbY, 4, thumbH, 2, C_TEAL);
+}
+
+static void drawMiniScrollFooter(int scrollIdx, int visCnt, int totalCnt) {
   int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+  int by = 214, bh = 22;
+  g_canvas.fillRoundRect(x0, by, w, bh, 5, C_RAIL);
+  g_canvas.drawRoundRect(x0, by, w, bh, 5, C_BORDER);
+
+  int first = totalCnt > 0 ? (scrollIdx + 1) : 0;
+  int last  = min(totalCnt, scrollIdx + visCnt);
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_RAIL);
+  g_canvas.setCursor(x0 + 6, by + 7);
+  g_canvas.printf("%d-%d / %d  [W/S]", first, last, totalCnt);
+
+  bool canUp = (scrollIdx > 0), canDn = (scrollIdx + visCnt < totalCnt);
+  int bw = 48, dnX = x0 + w - bw - 3, upX = dnX - bw - 4;
+  g_canvas.fillRoundRect(upX, by + 2, bw, bh - 4, 4, canUp ? C_TEAL_BG : C_CARD);
+  g_canvas.drawRoundRect(upX, by + 2, bw, bh - 4, 4, canUp ? C_TEAL : C_BORDER);
+  g_canvas.setTextDatum(MC_DATUM); g_canvas.setTextColor(canUp ? C_TEXT : C_DIM);
+  g_canvas.drawString("UP ^", upX + bw / 2, by + bh / 2);
+
+  g_canvas.fillRoundRect(dnX, by + 2, bw, bh - 4, 4, canDn ? C_TEAL_BG : C_CARD);
+  g_canvas.drawRoundRect(dnX, by + 2, bw, bh - 4, 4, canDn ? C_TEAL : C_BORDER);
+  g_canvas.setTextColor(canDn ? C_TEXT : C_DIM);
+  g_canvas.drawString("DN v", dnX + bw / 2, by + bh / 2);
+  g_canvas.setTextDatum(TL_DATUM);
+}
+
+// --- Screen 1: Alerts (CAIRN Chat-List Style with Circular Badges + Scroll) ---
+static void drawAlertsScreen() {
+  int x0 = RAIL_W + 6, w = 320 - x0 - 12;
+  const int visCnt = 4;
   if (g_pagerMode) {
-    int y = TOP_H + 6;
+    int y = TOP_H + 5;
+    int total = (int)g_pagerLog.size();
+    int maxScr = max(0, total - visCnt);
+    g_alertsScroll = constrain(g_alertsScroll, 0, maxScr);
     if (g_pagerLog.empty()) {
       g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_MUTED, C_BG);
       g_canvas.setCursor(x0 + 18, 120); g_canvas.print("Listening 906.875 MHz...");
       return;
     }
-    for (size_t i = 0; i < g_pagerLog.size() && i < 5; i++) {
+    for (int i = g_alertsScroll; i < total && (i - g_alertsScroll) < visCnt; i++) {
       const auto &m = g_pagerLog[i];
-      g_canvas.fillRoundRect(x0, y, w, 38, 7, C_CARD);
-      g_canvas.drawRoundRect(x0, y, w, 38, 7, C_BORDER);
-      g_canvas.fillCircle(x0 + 16, y + 19, 10, C_AMBER);
+      g_canvas.fillRoundRect(x0, y, w, 40, 7, C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 40, 7, C_BORDER);
+      g_canvas.fillCircle(x0 + 16, y + 20, 10, C_AMBER);
       g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_BG, C_AMBER); g_canvas.setTextDatum(MC_DATUM);
-      g_canvas.drawString("LR", x0 + 16, y + 19); g_canvas.setTextDatum(TL_DATUM);
+      g_canvas.drawString("LR", x0 + 16, y + 20); g_canvas.setTextDatum(TL_DATUM);
       g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, C_CARD); g_canvas.setCursor(x0 + 32, y + 4);
-      g_canvas.print(m.text.substring(0, 26));
-      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.setCursor(x0 + 32, y + 23);
+      g_canvas.print(m.text.substring(0, 25));
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.setCursor(x0 + 32, y + 24);
       g_canvas.printf("RSSI %.0f dBm  SNR %.1f dB", m.rssi, m.snr);
-      y += 41;
+      y += 43;
     }
+    drawMiniScrollBar(x0 + w + 2, TOP_H + 5, 170, g_alertsScroll, visCnt, total);
+    drawMiniScrollFooter(g_alertsScroll, visCnt, total);
     return;
   }
 
-  int y = TOP_H + 6;
+  int total = (int)g_alerts.size();
+  int maxScr = max(0, total - visCnt);
+  g_alertsScroll = constrain(g_alertsScroll, 0, maxScr);
   if (g_alerts.empty()) {
     g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_GREEN, C_BG);
     g_canvas.setCursor(x0 + 40, 118); g_canvas.print("All clear - 0 alerts");
     return;
   }
-  for (size_t i = 0; i < g_alerts.size() && i < 5; i++) {
+  int y = TOP_H + 5;
+  for (int i = g_alertsScroll; i < total && (i - g_alertsScroll) < visCnt; i++) {
     const auto &a = g_alerts[i];
-    bool sel = ((int)i == g_selIdx);
+    bool sel = (i == g_selIdx);
     uint16_t badgeCol = a.sev == "high" ? C_CORAL : (a.sev == "warn" ? C_AMBER : C_BLUE);
-    g_canvas.fillRoundRect(x0, y, w, 38, 7, sel ? C_CARD_HI : C_CARD);
-    g_canvas.drawRoundRect(x0, y, w, 38, 7, sel ? C_TEAL : C_BORDER);
-    g_canvas.fillCircle(x0 + 16, y + 19, 11, badgeCol);
+    g_canvas.fillRoundRect(x0, y, w, 40, 7, sel ? C_CARD_HI : C_CARD);
+    g_canvas.drawRoundRect(x0, y, w, 40, 7, sel ? C_TEAL : C_BORDER);
+    g_canvas.fillCircle(x0 + 16, y + 20, 11, badgeCol);
     g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_BG, badgeCol); g_canvas.setTextDatum(MC_DATUM);
-    g_canvas.drawString(a.sev == "high" ? "HI" : (a.sev == "warn" ? "WN" : "IN"), x0 + 16, y + 19);
+    g_canvas.drawString(a.sev == "high" ? "HI" : (a.sev == "warn" ? "WN" : "IN"), x0 + 16, y + 20);
     g_canvas.setTextDatum(TL_DATUM);
 
     g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-    g_canvas.setCursor(x0 + 33, y + 4); g_canvas.print(a.title.substring(0, 26));
+    g_canvas.setCursor(x0 + 33, y + 4); g_canvas.print(a.title.substring(0, 25));
     g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-    g_canvas.setCursor(x0 + 33, y + 24); g_canvas.print(a.detail.substring(0, 36));
-    y += 41;
+    g_canvas.setCursor(x0 + 33, y + 25); g_canvas.print(a.detail.substring(0, 35));
+    y += 43;
   }
+  drawMiniScrollBar(x0 + w + 2, TOP_H + 5, 170, g_alertsScroll, visCnt, total);
+  drawMiniScrollFooter(g_alertsScroll, visCnt, total);
 }
 
-// --- Screen 2: Nodes & Trackers (CAIRN Segmented Pills + Clean Rows) ---
+// --- Screen 2: Nodes & Trackers (CAIRN Segmented Pills + Scrollable Rows) ---
 static void drawNodesScreen() {
-  int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+  int x0 = RAIL_W + 6, fullW = 320 - x0 - 6, w = fullW - 6;
   // CAIRN segmented filter pills
-  g_canvas.fillRoundRect(x0, TOP_H + 5, w, 22, 6, C_CARD);
-  g_canvas.drawRoundRect(x0, TOP_H + 5, w, 22, 6, C_BORDER);
-  int hw = w / 2;
-  g_canvas.fillRoundRect(x0 + 2 + g_nodeTab * hw, TOP_H + 7, hw - 4, 18, 5, C_TEAL_BG);
+  g_canvas.fillRoundRect(x0, TOP_H + 4, fullW, 22, 6, C_CARD);
+  g_canvas.drawRoundRect(x0, TOP_H + 4, fullW, 22, 6, C_BORDER);
+  int hw = fullW / 2;
+  g_canvas.fillRoundRect(x0 + 2 + g_nodeTab * hw, TOP_H + 6, hw - 4, 18, 5, C_TEAL_BG);
   g_canvas.setFont(&fonts::Font0); g_canvas.setTextDatum(MC_DATUM);
-  g_canvas.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_canvas.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, TOP_H + 16);
-  g_canvas.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_canvas.drawString("Live RF (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, TOP_H + 16);
+  g_canvas.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_canvas.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, TOP_H + 15);
+  g_canvas.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_canvas.drawString("Live RF (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, TOP_H + 15);
   g_canvas.setTextDatum(TL_DATUM);
 
-  int y = TOP_H + 32;
+  const int visCnt = 4;
+  int total = (g_nodeTab == 0) ? (int)g_trackers.size() : (int)g_dots.size();
+  int maxScr = max(0, total - visCnt);
+  g_nodesScroll = constrain(g_nodesScroll, 0, maxScr);
+
+  int y = TOP_H + 30;
   if (g_nodeTab == 0) {
     if (g_trackers.empty()) {
       g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_MUTED, C_BG);
-      g_canvas.setCursor(x0 + 18, 120); g_canvas.print("No AirTag/Tile detected");
+      g_canvas.setCursor(x0 + 18, 118); g_canvas.print("No AirTag/Tile detected");
+      drawMiniScrollFooter(0, visCnt, 0);
       return;
     }
-    for (size_t i = 0; i < g_trackers.size() && i < 5; i++) {
+    for (int i = g_nodesScroll; i < total && (i - g_nodesScroll) < visCnt; i++) {
       const auto &t = g_trackers[i];
-      bool sel = ((int)i == g_selIdx);
+      bool sel = (i == g_selIdx);
       uint16_t tc = t.trend == "closer" ? C_CORAL : (t.trend == "away" ? C_GREEN : C_TEAL);
-      g_canvas.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
-      g_canvas.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
-      g_canvas.fillCircle(x0 + 12, y + 17, 4, tc);
+      g_canvas.fillRoundRect(x0, y, w, 35, 6, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 35, 6, sel ? C_TEAL : C_BORDER);
+      g_canvas.fillCircle(x0 + 11, y + 17, 4, tc);
       g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-      g_canvas.setCursor(x0 + 22, y + 3); g_canvas.print(t.kind.substring(0, 14));
+      g_canvas.setCursor(x0 + 21, y + 3); g_canvas.print(t.kind.substring(0, 14));
       g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-      g_canvas.setCursor(x0 + 22, y + 21); g_canvas.print(t.id);
+      g_canvas.setCursor(x0 + 21, y + 22); g_canvas.print(t.id);
       g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(tc, sel ? C_CARD_HI : C_CARD);
-      g_canvas.drawString(String(t.rssi) + "dBm " + t.trend, x0 + w - 8, y + 17);
+      g_canvas.drawString(String(t.rssi) + "dBm " + t.trend, x0 + w - 6, y + 17);
       g_canvas.setTextDatum(TL_DATUM);
-      y += 37;
+      y += 38;
     }
   } else {
-    for (size_t i = 0; i < g_dots.size() && i < 5; i++) {
+    for (int i = g_nodesScroll; i < total && (i - g_nodesScroll) < visCnt; i++) {
       const auto &d = g_dots[i];
-      bool sel = ((int)i == g_selIdx);
+      bool sel = (i == g_selIdx);
       uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
-      g_canvas.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
-      g_canvas.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
-      g_canvas.fillCircle(x0 + 12, y + 17, 4, col);
+      g_canvas.fillRoundRect(x0, y, w, 35, 6, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 35, 6, sel ? C_TEAL : C_BORDER);
+      g_canvas.fillCircle(x0 + 11, y + 17, 4, col);
       g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-      g_canvas.setCursor(x0 + 22, y + 3); g_canvas.print((d.name.length() ? d.name : d.id).substring(0, 18));
+      g_canvas.setCursor(x0 + 21, y + 3); g_canvas.print((d.name.length() ? d.name : d.id).substring(0, 17));
       g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-      g_canvas.setCursor(x0 + 22, y + 21); g_canvas.print(d.type + " " + d.id);
+      g_canvas.setCursor(x0 + 21, y + 22); g_canvas.print(d.type + " " + d.id);
       g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(C_TEAL, sel ? C_CARD_HI : C_CARD);
-      g_canvas.drawString(String(d.rssi) + " dBm", x0 + w - 8, y + 17);
+      g_canvas.drawString(String(d.rssi) + " dBm", x0 + w - 6, y + 17);
       g_canvas.setTextDatum(TL_DATUM);
-      y += 37;
+      y += 38;
     }
   }
+  drawMiniScrollBar(x0 + w + 2, TOP_H + 30, 150, g_nodesScroll, visCnt, total);
+  drawMiniScrollFooter(g_nodesScroll, visCnt, total);
 }
 
 // --- Screen 3: CAIRN Spectrum Oscilloscope + Thermal Waterfall / Geiger Hunt ---
@@ -1252,38 +1310,68 @@ static void renderAll() {
 }
 
 static void launchHuntFromSelection() {
-  if (g_scr == SCR_NODES && g_nodeTab == 0 && (size_t)g_selIdx < g_trackers.size()) {
+  if (g_scr == SCR_NODES && g_nodeTab == 0 && g_selIdx >= 0 && g_selIdx < (int)g_trackers.size()) {
     g_huntId = g_trackers[g_selIdx].id; g_huntName = g_trackers[g_selIdx].kind;
-    g_scr = SCR_SPECTRUM; pollOrbicHub();
-  } else if (g_scr == SCR_NODES && g_nodeTab == 1 && (size_t)g_selIdx < g_dots.size()) {
+    g_scr = SCR_SPECTRUM; g_dirty = true; g_needPoll = true;
+  } else if (g_scr == SCR_NODES && g_nodeTab == 1 && g_selIdx >= 0 && g_selIdx < (int)g_dots.size()) {
     g_huntId = g_dots[g_selIdx].id; g_huntName = g_dots[g_selIdx].name.length() ? g_dots[g_selIdx].name : g_dots[g_selIdx].id;
-    g_scr = SCR_SPECTRUM; pollOrbicHub();
-  } else if (g_scr == SCR_ALERTS && (size_t)g_selIdx < g_alerts.size() && !g_alerts[g_selIdx].devId.isEmpty()) {
+    g_scr = SCR_SPECTRUM; g_dirty = true; g_needPoll = true;
+  } else if (g_scr == SCR_ALERTS && g_selIdx >= 0 && g_selIdx < (int)g_alerts.size() && !g_alerts[g_selIdx].devId.isEmpty()) {
     g_huntId = g_alerts[g_selIdx].devId; g_huntName = g_alerts[g_selIdx].title;
-    g_scr = SCR_SPECTRUM; pollOrbicHub();
+    g_scr = SCR_SPECTRUM; g_dirty = true; g_needPoll = true;
   }
 }
 
 static void handleInputs() {
-  // 1. Capacitive Touch (GT911 on T-Deck Plus)
+  uint32_t now = millis();
+  // 1. Capacitive Touch (GT911 on T-Deck Plus) — instant redraw BEFORE any Wi-Fi poll!
   int tx, ty;
   if (readTouch(tx, ty)) {
-    if (tx < RAIL_W) {
+    g_lastUserInputMs = now;
+    if (tx < RAIL_W + 8) {
       g_scr = (CairnScreen)constrain(ty / 40, 0, 5);
-      g_selIdx = 0;
-      pollOrbicHub();
+      g_selIdx = 0; g_dirty = true; g_needPoll = true;
       return;
     }
-    if (g_scr == SCR_NODES && ty >= TOP_H + 5 && ty <= TOP_H + 30) {
-      g_nodeTab = (tx < (RAIL_W + (320 - RAIL_W) / 2)) ? 0 : 1;
-      g_selIdx = 0; pollOrbicHub(); return;
+    // Home Bento Card shortcuts
+    if (g_scr == SCR_HOME && ty > TOP_H + 40) {
+      int x0 = RAIL_W + 6, w = 320 - x0 - 6;
+      int col = constrain((tx - x0) * 3 / max(1, w), 0, 2);
+      int row = (ty < TOP_H + 132) ? 0 : 1;
+      if (row == 0 && col == 1) { g_scr = SCR_ALERTS; g_selIdx = 0; g_dirty = true; g_needPoll = true; }
+      else if (row == 0 && col == 2) { g_scr = SCR_NODES; g_selIdx = 0; g_dirty = true; g_needPoll = true; }
+      else if (row == 1 && col == 0) { g_scr = SCR_RADAR; g_dirty = true; g_needPoll = true; }
+      else if (row == 1 && col == 1) { g_scr = SCR_SPECTRUM; g_dirty = true; g_needPoll = true; }
+      else if (row == 1 && col == 2) { g_scr = SCR_QUICK; g_dirty = true; }
+      return;
     }
-    if (g_scr == SCR_NODES && ty > TOP_H + 32) {
-      g_selIdx = constrain((ty - (TOP_H + 32)) / 37, 0, 4);
+    // Scroll footer [UP ^] / [DN v] touch buttons on Nodes & Alerts
+    if ((g_scr == SCR_NODES || g_scr == SCR_ALERTS) && ty >= 210) {
+      int x0 = RAIL_W + 6, w = 320 - x0 - 6, bw = 48;
+      int dnX = x0 + w - bw - 3, upX = dnX - bw - 4;
+      if (tx >= upX - 4 && tx <= upX + bw + 2) {
+        if (g_scr == SCR_NODES) { g_nodesScroll = max(0, g_nodesScroll - 4); g_selIdx = g_nodesScroll; }
+        else { g_alertsScroll = max(0, g_alertsScroll - 4); g_selIdx = g_alertsScroll; }
+        g_dirty = true;
+      } else if (tx >= dnX - 2 && tx <= dnX + bw + 6) {
+        if (g_scr == SCR_NODES) { g_nodesScroll += 4; g_selIdx = g_nodesScroll; }
+        else { g_alertsScroll += 4; g_selIdx = g_alertsScroll; }
+        g_dirty = true;
+      }
+      return;
+    }
+    if (g_scr == SCR_NODES && ty >= TOP_H + 2 && ty <= TOP_H + 28) {
+      g_nodeTab = (tx < (RAIL_W + (320 - RAIL_W) / 2)) ? 0 : 1;
+      g_selIdx = 0; g_nodesScroll = 0; g_dirty = true; g_needPoll = true; return;
+    }
+    if (g_scr == SCR_NODES && ty > TOP_H + 30 && ty < 210) {
+      int visIdx = constrain((ty - (TOP_H + 30)) / 38, 0, 3);
+      g_selIdx = g_nodesScroll + visIdx;
       launchHuntFromSelection(); return;
     }
-    if (g_scr == SCR_ALERTS && ty > TOP_H + 6) {
-      g_selIdx = constrain((ty - (TOP_H + 6)) / 41, 0, 4);
+    if (g_scr == SCR_ALERTS && ty > TOP_H + 5 && ty < 210) {
+      int visIdx = constrain((ty - (TOP_H + 5)) / 43, 0, 3);
+      g_selIdx = g_alertsScroll + visIdx;
       launchHuntFromSelection(); return;
     }
     if (g_scr == SCR_QUICK) {
@@ -1307,7 +1395,6 @@ static void handleInputs() {
   uint8_t up = digitalRead(TDECK_TB_UP), dn = digitalRead(TDECK_TB_DOWN);
   uint8_t lt = digitalRead(TDECK_TB_LEFT), rt = digitalRead(TDECK_TB_RIGHT);
   uint8_t ck = digitalRead(TDECK_TB_CLICK);
-  uint32_t now = millis();
 
   bool tbReady = (now - g_lastTbMs) > 150;
   bool goUp = (tbReady && up != g_tbPrevUp) || k == 'w' || k == 'W';
@@ -1320,7 +1407,9 @@ static void handleInputs() {
   }
   g_tbPrevUp = up; g_tbPrevDn = dn; g_tbPrevLt = lt; g_tbPrevRt = rt; g_tbPrevClk = ck;
 
-  if (k >= '1' && k <= '6') { g_scr = (CairnScreen)(k - '1'); g_selIdx = 0; pollOrbicHub(); return; }
+  if (k || goUp || goDn || goLt || goRt || goOk) g_lastUserInputMs = now;
+
+  if (k >= '1' && k <= '6') { g_scr = (CairnScreen)(k - '1'); g_selIdx = 0; g_dirty = true; g_needPoll = true; return; }
   if (k == 'b' || k == 'B') { g_brightness = (g_brightness >= 95) ? 25 : (g_brightness + 25); applyLights(); saveConfig(); g_dirty = true; }
   if (k == 'c' || k == 'C') { runSetupMode(); return; }
   if (k == 'p' || k == 'P') {
@@ -1328,12 +1417,24 @@ static void handleInputs() {
     if (!g_pagerMode && WiFi.status() != WL_CONNECTED) WiFi.begin(g_ssid.c_str(), g_pass.c_str());
     g_dirty = true;
   }
-  if (k == ' ' && g_scr == SCR_NODES) { g_nodeTab = 1 - g_nodeTab; g_selIdx = 0; pollOrbicHub(); }
+  if (k == ' ' && g_scr == SCR_NODES) { g_nodeTab = 1 - g_nodeTab; g_selIdx = 0; g_nodesScroll = 0; g_dirty = true; g_needPoll = true; }
 
-  if (goLt) { g_scr = (CairnScreen)(((int)g_scr + 5) % 6); g_selIdx = 0; pollOrbicHub(); }
-  if (goRt) { g_scr = (CairnScreen)(((int)g_scr + 1) % 6); g_selIdx = 0; pollOrbicHub(); }
-  if (goUp) { g_selIdx = max(0, g_selIdx - 1); g_dirty = true; }
-  if (goDn) { g_selIdx = min(4, g_selIdx + 1); g_dirty = true; }
+  if (goLt) { g_scr = (CairnScreen)(((int)g_scr + 5) % 6); g_selIdx = 0; g_dirty = true; g_needPoll = true; }
+  if (goRt) { g_scr = (CairnScreen)(((int)g_scr + 1) % 6); g_selIdx = 0; g_dirty = true; g_needPoll = true; }
+  if (goUp || goDn) {
+    int maxIdx = 3;
+    if (g_scr == SCR_NODES) maxIdx = max(0, (g_nodeTab == 0 ? (int)g_trackers.size() : (int)g_dots.size()) - 1);
+    else if (g_scr == SCR_ALERTS) maxIdx = max(0, (g_pagerMode ? (int)g_pagerLog.size() : (int)g_alerts.size()) - 1);
+    g_selIdx = constrain(g_selIdx + (goDn ? 1 : -1), 0, maxIdx);
+    if (g_scr == SCR_NODES) {
+      if (g_selIdx < g_nodesScroll) g_nodesScroll = g_selIdx;
+      else if (g_selIdx >= g_nodesScroll + 4) g_nodesScroll = g_selIdx - 3;
+    } else if (g_scr == SCR_ALERTS) {
+      if (g_selIdx < g_alertsScroll) g_alertsScroll = g_selIdx;
+      else if (g_selIdx >= g_alertsScroll + 4) g_alertsScroll = g_selIdx - 3;
+    }
+    g_dirty = true;
+  }
   if (goOk) {
     if (g_scr == SCR_QUICK) {
       if (g_selIdx == 2) { g_pagerMode = !g_pagerMode; saveConfig(); g_dirty = true; }
@@ -1384,7 +1485,7 @@ void setup() {
   g_tft.fillCircle(160, 74, 4, C_GREEN);
   g_tft.setTextDatum(MC_DATUM);
   g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_BG); g_tft.drawString("RAYSCOUT", 160, 134);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.drawString("RF SENTINEL v0.7  //  T-DECK PLUS", 160, 158);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.drawString("RF SENTINEL v0.8  //  T-DECK PLUS", 160, 158);
   g_tft.setTextDatum(TL_DATUM);
 
   Serial1.begin(g_gpsBaud, SERIAL_8N1, TDECK_GPS_RX, TDECK_GPS_TX);
@@ -1408,16 +1509,19 @@ void loop() {
   drainGPS();
   pollLoRaRx();
   handleInputs();
+  // Always flush UI changes IMMEDIATELY before any network/BLE work!
+  if (g_dirty) renderAll();
 
   uint32_t now = millis();
   if (!g_pagerMode) {
     uint32_t pollInt = (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) ? TDECK_GEIGER_MS : TDECK_POLL_MS;
-    if ((now - g_lastPoll) >= pollInt) {
+    if (g_needPoll || (now - g_lastPoll) >= pollInt) {
+      g_needPoll = false;
       g_lastPoll = now;
       if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
       else pollOrbicHub();
     }
-    if (g_scr != SCR_SPECTRUM && (now - g_lastSensorSync) >= 14000) {
+    if (g_scr != SCR_SPECTRUM && (now - g_lastSensorSync) >= 14000 && (now - g_lastUserInputMs) >= 4000) {
       g_lastSensorSync = now;
       runQuickBLEScan();
       pushSensorBatchToOrbic();
@@ -1425,5 +1529,5 @@ void loop() {
   }
 
   if (g_dirty) renderAll();
-  delay(20);
+  delay(15);
 }
