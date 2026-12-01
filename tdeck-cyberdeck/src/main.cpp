@@ -131,6 +131,8 @@ struct TrackerRow { String id, kind, trend; int rssi = -90, best = -90; long dur
 struct PagerMsg   { String text; float rssi = 0, snr = 0; };
 
 static LGFX_TDeck g_tft;
+static LGFX_Sprite g_canvas(&g_tft);
+static bool g_canvasReady = false;
 static SX1262 g_lora = new Module(TDECK_LORA_CS, TDECK_LORA_DIO1, TDECK_LORA_RST, TDECK_LORA_BUSY, SPI);
 static TinyGPSPlus g_gps;
 static Preferences g_prefs;
@@ -718,43 +720,43 @@ static void pollOrbicHub() {
 static void drawRailIcon(int idx, int cx, int cy, uint16_t col) {
   switch (idx) {
     case 0: // Home house
-      g_tft.drawLine(cx - 8, cy, cx, cy - 8, col);
-      g_tft.drawLine(cx, cy - 8, cx + 8, cy, col);
-      g_tft.drawRect(cx - 6, cy, 12, 8, col);
-      g_tft.drawRect(cx - 2, cy + 3, 4, 5, col);
+      g_canvas.drawLine(cx - 8, cy, cx, cy - 8, col);
+      g_canvas.drawLine(cx, cy - 8, cx + 8, cy, col);
+      g_canvas.drawRect(cx - 6, cy, 12, 8, col);
+      g_canvas.drawRect(cx - 2, cy + 3, 4, 5, col);
       break;
     case 1: // Alerts bell/shield
-      g_tft.drawRoundRect(cx - 7, cy - 7, 14, 12, 3, col);
-      g_tft.drawFastVLine(cx, cy - 4, 4, col);
-      g_tft.fillCircle(cx, cy + 2, 1, col);
+      g_canvas.drawRoundRect(cx - 7, cy - 7, 14, 12, 3, col);
+      g_canvas.drawFastVLine(cx, cy - 4, 4, col);
+      g_canvas.fillCircle(cx, cy + 2, 1, col);
       break;
     case 2: // Nodes / Trackers
-      g_tft.drawCircle(cx - 4, cy - 3, 3, col);
-      g_tft.drawCircle(cx + 4, cy - 2, 2, col);
-      g_tft.drawRoundRect(cx - 8, cy + 2, 8, 5, 2, col);
-      g_tft.drawRoundRect(cx + 1, cy + 2, 7, 5, 2, col);
+      g_canvas.drawCircle(cx - 4, cy - 3, 3, col);
+      g_canvas.drawCircle(cx + 4, cy - 2, 2, col);
+      g_canvas.drawRoundRect(cx - 8, cy + 2, 8, 5, 2, col);
+      g_canvas.drawRoundRect(cx + 1, cy + 2, 7, 5, 2, col);
       break;
     case 3: // Spectrum / Geiger waveform
-      g_tft.drawLine(cx - 9, cy, cx - 5, cy, col);
-      g_tft.drawLine(cx - 5, cy, cx - 2, cy - 7, col);
-      g_tft.drawLine(cx - 2, cy - 7, cx + 2, cy + 7, col);
-      g_tft.drawLine(cx + 2, cy + 7, cx + 5, cy - 2, col);
-      g_tft.drawLine(cx + 5, cy - 2, cx + 9, cy, col);
+      g_canvas.drawLine(cx - 9, cy, cx - 5, cy, col);
+      g_canvas.drawLine(cx - 5, cy, cx - 2, cy - 7, col);
+      g_canvas.drawLine(cx - 2, cy - 7, cx + 2, cy + 7, col);
+      g_canvas.drawLine(cx + 2, cy + 7, cx + 5, cy - 2, col);
+      g_canvas.drawLine(cx + 5, cy - 2, cx + 9, cy, col);
       break;
     case 4: // Radar / GPS crosshair
-      g_tft.drawCircle(cx, cy, 7, col);
-      g_tft.drawCircle(cx, cy, 2, col);
-      g_tft.drawFastHLine(cx - 10, cy, 4, col);
-      g_tft.drawFastHLine(cx + 7, cy, 4, col);
-      g_tft.drawFastVLine(cx, cy - 10, 4, col);
-      g_tft.drawFastVLine(cx, cy + 7, 4, col);
+      g_canvas.drawCircle(cx, cy, 7, col);
+      g_canvas.drawCircle(cx, cy, 2, col);
+      g_canvas.drawFastHLine(cx - 10, cy, 4, col);
+      g_canvas.drawFastHLine(cx + 7, cy, 4, col);
+      g_canvas.drawFastVLine(cx, cy - 10, 4, col);
+      g_canvas.drawFastVLine(cx, cy + 7, 4, col);
       break;
     case 5: // Quick Panel / Gear
-      g_tft.drawCircle(cx, cy, 5, col);
-      g_tft.drawCircle(cx, cy, 2, col);
+      g_canvas.drawCircle(cx, cy, 5, col);
+      g_canvas.drawCircle(cx, cy, 2, col);
       for (int a = 0; a < 8; a++) {
         float r = a * 0.7854f;
-        g_tft.drawLine(cx + cosf(r) * 6, cy + sinf(r) * 6, cx + cosf(r) * 8, cy + sinf(r) * 8, col);
+        g_canvas.drawLine(cx + cosf(r) * 6, cy + sinf(r) * 6, cx + cosf(r) * 8, cy + sinf(r) * 8, col);
       }
       break;
   }
@@ -762,75 +764,75 @@ static void drawRailIcon(int idx, int cx, int cy, uint16_t col) {
 
 static void drawCairnChrome() {
   // Left Vertical Side-Rail (42px wide x 240px tall)
-  g_tft.fillRect(0, 0, RAIL_W, 240, C_RAIL);
-  g_tft.drawFastVLine(RAIL_W - 1, 0, 240, C_BORDER);
+  g_canvas.fillRect(0, 0, RAIL_W, 240, C_RAIL);
+  g_canvas.drawFastVLine(RAIL_W - 1, 0, 240, C_BORDER);
 
   bool gpsOk = g_gps.location.isValid() && g_gps.location.age() < 10000;
   for (int i = 0; i < 6; i++) {
     int y = i * 40;
     bool act = ((int)g_scr == i);
     if (act) {
-      g_tft.fillRect(0, y + 4, 3, 32, C_TEAL); // CAIRN signature glowing left bar
-      g_tft.fillRoundRect(6, y + 4, 30, 32, 7, C_TEAL_BG);
+      g_canvas.fillRect(0, y + 4, 3, 32, C_TEAL); // CAIRN signature glowing left bar
+      g_canvas.fillRoundRect(6, y + 4, 30, 32, 7, C_TEAL_BG);
     }
     drawRailIcon(i, 21, y + 20, act ? C_TEAL : C_MUTED);
 
     // Coral unread alert badge on icon 1
     if (i == 1 && g_st.alertsOpen > 0) {
-      g_tft.fillRoundRect(25, y + 3, 15, 12, 6, C_CORAL);
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CORAL); g_tft.setTextDatum(MC_DATUM);
-      g_tft.drawString(g_st.alertsOpen > 99 ? "99" : String(g_st.alertsOpen), 32, y + 9);
-      g_tft.setTextDatum(TL_DATUM);
+      g_canvas.fillRoundRect(25, y + 3, 15, 12, 6, C_CORAL);
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEXT, C_CORAL); g_canvas.setTextDatum(MC_DATUM);
+      g_canvas.drawString(g_st.alertsOpen > 99 ? "99" : String(g_st.alertsOpen), 32, y + 9);
+      g_canvas.setTextDatum(TL_DATUM);
     }
     // Magenta tracker count badge on icon 2
     if (i == 2 && !g_trackers.empty()) {
-      g_tft.fillRoundRect(24, y + 3, 16, 12, 6, C_PINK);
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, C_PINK); g_tft.setTextDatum(MC_DATUM);
-      g_tft.drawString("+" + String(g_trackers.size()), 32, y + 9);
-      g_tft.setTextDatum(TL_DATUM);
+      g_canvas.fillRoundRect(24, y + 3, 16, 12, 6, C_PINK);
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_BG, C_PINK); g_canvas.setTextDatum(MC_DATUM);
+      g_canvas.drawString("+" + String(g_trackers.size()), 32, y + 9);
+      g_canvas.setTextDatum(TL_DATUM);
     }
     // Green live GPS dot on icon 4
     if (i == 4 && gpsOk) {
-      g_tft.fillCircle(32, y + 9, 3, C_GREEN);
+      g_canvas.fillCircle(32, y + 9, 3, C_GREEN);
     }
   }
 
   // Top Status Bar (x=42..320, h=24)
-  g_tft.fillRect(RAIL_W, 0, 320 - RAIL_W, TOP_H, C_RAIL);
-  g_tft.drawFastHLine(RAIL_W, TOP_H - 1, 320 - RAIL_W, C_BORDER);
+  g_canvas.fillRect(RAIL_W, 0, 320 - RAIL_W, TOP_H, C_RAIL);
+  g_canvas.drawFastHLine(RAIL_W, TOP_H - 1, 320 - RAIL_W, C_BORDER);
 
   const char *titles[6] = {"RayScout-TDeck", "Alerts", "Nodes & Trackers", "Spectrum & Hunt", "RF Radar", "Quick Panel"};
-  g_tft.setFont(&fonts::Font2);
-  g_tft.setTextColor(g_scr == SCR_HOME ? C_MUTED : C_TEXT, C_RAIL);
-  g_tft.setCursor(RAIL_W + 8, 4);
-  g_tft.print(g_pagerMode ? "915MHz Pager" : titles[(int)g_scr]);
+  g_canvas.setFont(&fonts::Font2);
+  g_canvas.setTextColor(g_scr == SCR_HOME ? C_MUTED : C_TEXT, C_RAIL);
+  g_canvas.setCursor(RAIL_W + 8, 4);
+  g_canvas.print(g_pagerMode ? "915MHz Pager" : titles[(int)g_scr]);
 
   // Right status cluster: Wi-Fi + GPS sats + Graphical Battery
   int rx = 314;
   int bat = readBatteryPct();
   // Graphical battery cell
-  g_tft.drawRoundRect(rx - 22, 6, 20, 11, 2, C_MUTED);
-  g_tft.fillRect(rx - 2, 9, 2, 5, C_MUTED);
+  g_canvas.drawRoundRect(rx - 22, 6, 20, 11, 2, C_MUTED);
+  g_canvas.fillRect(rx - 2, 9, 2, 5, C_MUTED);
   int fillW = (bat >= 0) ? max(2, 16 * bat / 100) : 8;
   uint16_t batCol = (bat >= 0 && bat < 25) ? C_CORAL : C_GREEN;
-  g_tft.fillRect(rx - 20, 8, fillW, 7, batCol);
+  g_canvas.fillRect(rx - 20, 8, fillW, 7, batCol);
   rx -= 26;
 
-  g_tft.setFont(&fonts::Font0);
-  g_tft.setTextDatum(MR_DATUM);
-  g_tft.setTextColor(C_TEXT, C_RAIL);
-  g_tft.drawString(bat >= 0 ? (String(bat) + "%") : "--%", rx, 11);
+  g_canvas.setFont(&fonts::Font0);
+  g_canvas.setTextDatum(MR_DATUM);
+  g_canvas.setTextColor(C_TEXT, C_RAIL);
+  g_canvas.drawString(bat >= 0 ? (String(bat) + "%") : "--%", rx, 11);
   rx -= 28;
 
   // GPS sat count
-  g_tft.setTextColor(gpsOk ? C_GREEN : C_DIM, C_RAIL);
-  g_tft.drawString(gpsOk ? ("G" + String(g_gps.satellites.value())) : "G-", rx, 11);
+  g_canvas.setTextColor(gpsOk ? C_GREEN : C_DIM, C_RAIL);
+  g_canvas.drawString(gpsOk ? ("G" + String(g_gps.satellites.value())) : "G-", rx, 11);
   rx -= 22;
 
   // Hub link / Wi-Fi indicator
-  g_tft.setTextColor(g_st.online ? C_TEAL : C_AMBER, C_RAIL);
-  g_tft.drawString(g_pagerMode ? "LR" : (g_st.online ? "OK" : "OFF"), rx, 11);
-  g_tft.setTextDatum(TL_DATUM);
+  g_canvas.setTextColor(g_st.online ? C_TEAL : C_AMBER, C_RAIL);
+  g_canvas.drawString(g_pagerMode ? "LR" : (g_st.online ? "OK" : "OFF"), rx, 11);
+  g_canvas.setTextDatum(TL_DATUM);
 }
 
 // --- Screen 0: Iconic CAIRN Bento Home Dashboard ---
@@ -839,29 +841,29 @@ static void drawHomeScreen() {
 
   // Top Hero Header (CAIRN Big Status Readout + Sub-line)
   uint16_t rhCol = g_st.rhHigh > 0 ? C_CORAL : (g_st.rhWarns > 0 ? C_AMBER : (g_st.rhReachable ? C_TEXT : C_MUTED));
-  g_tft.setFont(&fonts::Font4);
-  g_tft.setTextColor(rhCol, C_BG);
-  g_tft.setCursor(x0 + 2, TOP_H + 4);
-  if (g_pagerMode) g_tft.print("PAGER RX");
-  else if (!g_st.online) g_tft.print("OFFLINE");
-  else if (g_st.rhHigh > 0) g_tft.print("HIGH ALERT");
-  else if (g_st.rhWarns > 0) g_tft.print("WARN " + String(g_st.rhWarns));
-  else g_tft.print("ALL CLEAR");
+  g_canvas.setFont(&fonts::Font4);
+  g_canvas.setTextColor(rhCol, C_BG);
+  g_canvas.setCursor(x0 + 2, TOP_H + 4);
+  if (g_pagerMode) g_canvas.print("PAGER RX");
+  else if (!g_st.online) g_canvas.print("OFFLINE");
+  else if (g_st.rhHigh > 0) g_canvas.print("HIGH ALERT");
+  else if (g_st.rhWarns > 0) g_canvas.print("WARN " + String(g_st.rhWarns));
+  else g_canvas.print("ALL CLEAR");
 
   // Top-right telemetry metadata
-  g_tft.setFont(&fonts::Font0);
-  g_tft.setTextDatum(TR_DATUM);
-  g_tft.setTextColor(C_TEXT, C_BG);
-  g_tft.drawString(g_st.rhRec ? "RAYHUNTER REC" : "RAYHUNTER", 314, TOP_H + 6);
-  g_tft.setTextColor(C_MUTED, C_BG);
-  g_tft.drawString(String(g_st.driveMi, 1) + "mi  " + String(g_st.netPerMin, 0) + "/m", 314, TOP_H + 18);
-  g_tft.setTextDatum(TL_DATUM);
+  g_canvas.setFont(&fonts::Font0);
+  g_canvas.setTextDatum(TR_DATUM);
+  g_canvas.setTextColor(C_TEXT, C_BG);
+  g_canvas.drawString(g_st.rhRec ? "RAYHUNTER REC" : "RAYHUNTER", 314, TOP_H + 6);
+  g_canvas.setTextColor(C_MUTED, C_BG);
+  g_canvas.drawString(String(g_st.driveMi, 1) + "mi  " + String(g_st.netPerMin, 0) + "/m", 314, TOP_H + 18);
+  g_canvas.setTextDatum(TL_DATUM);
 
   // Subtle status sub-bar
-  g_tft.setFont(&fonts::Font0);
-  g_tft.setTextColor(C_MUTED, C_BG);
-  g_tft.setCursor(x0 + 2, TOP_H + 31);
-  g_tft.printf("Orbic:%d%%  XIAO:%d  Up:%ldm", g_st.rhBatt >= 0 ? g_st.rhBatt : 0, g_st.xiaoCount, g_st.uptimeS / 60);
+  g_canvas.setFont(&fonts::Font0);
+  g_canvas.setTextColor(C_MUTED, C_BG);
+  g_canvas.setCursor(x0 + 2, TOP_H + 31);
+  g_canvas.printf("Orbic:%d%%  XIAO:%d  Up:%ldm", g_st.rhBatt >= 0 ? g_st.rhBatt : 0, g_st.xiaoCount, g_st.uptimeS / 60);
 
   // 6 CAIRN Rounded Bento Cards (3 cols x 2 rows)
   int cw = (w - 10) / 3; // 85px each
@@ -872,13 +874,13 @@ static void drawHomeScreen() {
   auto cardBox = [&](int col, int row, const char *hdr, uint16_t hdrCol) -> int {
     int cx = x0 + col * (cw + 5);
     int cy = (row == 0) ? r1y : r2y;
-    g_tft.fillRoundRect(cx, cy, cw, ch, 8, C_CARD);
-    g_tft.drawRoundRect(cx, cy, cw, ch, 8, C_BORDER);
-    g_tft.fillCircle(cx + 9, cy + 10, 3, hdrCol);
-    g_tft.setFont(&fonts::Font0);
-    g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(cx + 16, cy + 7);
-    g_tft.print(hdr);
+    g_canvas.fillRoundRect(cx, cy, cw, ch, 8, C_CARD);
+    g_canvas.drawRoundRect(cx, cy, cw, ch, 8, C_BORDER);
+    g_canvas.fillCircle(cx + 9, cy + 10, 3, hdrCol);
+    g_canvas.setFont(&fonts::Font0);
+    g_canvas.setTextColor(C_MUTED, C_CARD);
+    g_canvas.setCursor(cx + 16, cy + 7);
+    g_canvas.print(hdr);
     return cx;
   };
 
@@ -886,91 +888,91 @@ static void drawHomeScreen() {
   {
     int cx = cardBox(0, 0, "BATTERY", C_GREEN);
     int bat = readBatteryPct();
-    g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_CARD);
-    g_tft.setCursor(cx + 7, r1y + 22);
-    g_tft.print(bat >= 0 ? (String(bat) + "%") : "--%");
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(cx + 7, r1y + 50);
-    g_tft.printf("%.2fV BATT", readBatteryMv() / 1000.0f);
-    g_tft.drawLine(cx + 8, r1y + 66, cx + cw - 8, r1y + 72, C_GREEN);
+    g_canvas.setFont(&fonts::Font4); g_canvas.setTextColor(C_TEXT, C_CARD);
+    g_canvas.setCursor(cx + 7, r1y + 22);
+    g_canvas.print(bat >= 0 ? (String(bat) + "%") : "--%");
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_CARD);
+    g_canvas.setCursor(cx + 7, r1y + 50);
+    g_canvas.printf("%.2fV BATT", readBatteryMv() / 1000.0f);
+    g_canvas.drawLine(cx + 8, r1y + 66, cx + cw - 8, r1y + 72, C_GREEN);
   }
   // Card 2: ALERTS (with pill count + latest preview)
   {
     int cx = cardBox(1, 0, "ALERTS", C_BLUE);
     if (g_st.alertsOpen > 0) {
-      g_tft.fillRoundRect(cx + cw - 22, r1y + 5, 17, 13, 6, C_CORAL);
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CORAL); g_tft.setTextDatum(MC_DATUM);
-      g_tft.drawString(String(min(99, g_st.alertsOpen)), cx + cw - 13, r1y + 11);
-      g_tft.setTextDatum(TL_DATUM);
+      g_canvas.fillRoundRect(cx + cw - 22, r1y + 5, 17, 13, 6, C_CORAL);
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEXT, C_CORAL); g_canvas.setTextDatum(MC_DATUM);
+      g_canvas.drawString(String(min(99, g_st.alertsOpen)), cx + cw - 13, r1y + 11);
+      g_canvas.setTextDatum(TL_DATUM);
     }
-    g_tft.setFont(&fonts::Font0);
+    g_canvas.setFont(&fonts::Font0);
     if (!g_alerts.empty()) {
-      g_tft.setTextColor(C_TEAL, C_CARD); g_tft.setCursor(cx + 7, r1y + 24); g_tft.print(g_alerts[0].title.substring(0, 12));
-      g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(cx + 7, r1y + 36); g_tft.print(g_alerts[0].detail.substring(0, 12));
+      g_canvas.setTextColor(C_TEAL, C_CARD); g_canvas.setCursor(cx + 7, r1y + 24); g_canvas.print(g_alerts[0].title.substring(0, 12));
+      g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.setCursor(cx + 7, r1y + 36); g_canvas.print(g_alerts[0].detail.substring(0, 12));
       if (g_alerts.size() > 1) {
-        g_tft.setTextColor(C_AMBER, C_CARD); g_tft.setCursor(cx + 7, r1y + 52); g_tft.print(g_alerts[1].title.substring(0, 12));
+        g_canvas.setTextColor(C_AMBER, C_CARD); g_canvas.setCursor(cx + 7, r1y + 52); g_canvas.print(g_alerts[1].title.substring(0, 12));
       }
     } else {
-      g_tft.setTextColor(C_GREEN, C_CARD); g_tft.setCursor(cx + 7, r1y + 34); g_tft.print("No threats");
+      g_canvas.setTextColor(C_GREEN, C_CARD); g_canvas.setCursor(cx + 7, r1y + 34); g_canvas.print("No threats");
     }
   }
   // Card 3: NODES (Total unique + magenta tracker badge)
   {
     int cx = cardBox(2, 0, "NODES", C_PINK);
-    g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_CARD);
-    g_tft.setCursor(cx + 7, r1y + 22);
-    g_tft.print(g_st.totalObs);
-    g_tft.setFont(&fonts::Font0);
-    g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(cx + 7, r1y + 50);
-    g_tft.printf("W:%d B:%d", g_st.wifi, g_st.ble);
-    g_tft.setTextColor(C_PINK, C_CARD); g_tft.setCursor(cx + 7, r1y + 62);
-    g_tft.printf("Trackers: %u", (unsigned)g_trackers.size());
+    g_canvas.setFont(&fonts::Font4); g_canvas.setTextColor(C_TEXT, C_CARD);
+    g_canvas.setCursor(cx + 7, r1y + 22);
+    g_canvas.print(g_st.totalObs);
+    g_canvas.setFont(&fonts::Font0);
+    g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.setCursor(cx + 7, r1y + 50);
+    g_canvas.printf("W:%d B:%d", g_st.wifi, g_st.ble);
+    g_canvas.setTextColor(C_PINK, C_CARD); g_canvas.setCursor(cx + 7, r1y + 62);
+    g_canvas.printf("Trackers: %u", (unsigned)g_trackers.size());
   }
   // Card 4: GPS
   {
     int cx = cardBox(0, 1, "GPS", C_GREEN);
     bool ok = g_gps.location.isValid() && g_gps.location.age() < 10000;
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(ok ? C_GREEN : C_MUTED, C_CARD);
-    g_tft.setCursor(cx + 7, r2y + 23);
-    g_tft.print(ok ? "Fix" : "Search");
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEXT, C_CARD);
-    g_tft.setCursor(cx + 42, r2y + 27);
-    g_tft.printf("%lu sat", (unsigned long)g_gps.satellites.value());
-    g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(cx + 7, r2y + 47);
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(ok ? C_GREEN : C_MUTED, C_CARD);
+    g_canvas.setCursor(cx + 7, r2y + 23);
+    g_canvas.print(ok ? "Fix" : "Search");
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEXT, C_CARD);
+    g_canvas.setCursor(cx + 42, r2y + 27);
+    g_canvas.printf("%lu sat", (unsigned long)g_gps.satellites.value());
+    g_canvas.setTextColor(C_MUTED, C_CARD);
+    g_canvas.setCursor(cx + 7, r2y + 47);
     if (ok) {
-      g_tft.printf("%.4f", g_gps.location.lat());
-      g_tft.setCursor(cx + 7, r2y + 59);
-      g_tft.printf("%.4f", g_gps.location.lng());
+      g_canvas.printf("%.4f", g_gps.location.lat());
+      g_canvas.setCursor(cx + 7, r2y + 59);
+      g_canvas.printf("%.4f", g_gps.location.lng());
     } else {
-      g_tft.print("Waiting sky");
-      g_tft.setCursor(cx + 7, r2y + 59);
-      g_tft.printf("%lu baud", (unsigned long)g_gpsBaud);
+      g_canvas.print("Waiting sky");
+      g_canvas.setCursor(cx + 7, r2y + 59);
+      g_canvas.printf("%lu baud", (unsigned long)g_gpsBaud);
     }
   }
   // Card 5: RADIO (LoRa 906.875 MHz)
   {
     int cx = cardBox(1, 1, "RADIO", C_AMBER);
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);
-    g_tft.setCursor(cx + 7, r2y + 23);
-    g_tft.print("906.875");
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(cx + 7, r2y + 45);
-    g_tft.print("SF11 BW250");
-    g_tft.setTextColor(g_loraReady ? C_TEAL : C_CORAL, C_CARD);
-    g_tft.setCursor(cx + 7, r2y + 59);
-    g_tft.printf("LoRa:%s C:%d", g_loraReady ? "OK" : "NO", g_st.cell);
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, C_CARD);
+    g_canvas.setCursor(cx + 7, r2y + 23);
+    g_canvas.print("906.875");
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_CARD);
+    g_canvas.setCursor(cx + 7, r2y + 45);
+    g_canvas.print("SF11 BW250");
+    g_canvas.setTextColor(g_loraReady ? C_TEAL : C_CORAL, C_CARD);
+    g_canvas.setCursor(cx + 7, r2y + 59);
+    g_canvas.printf("LoRa:%s C:%d", g_loraReady ? "OK" : "NO", g_st.cell);
   }
   // Card 6: NETWORK (Orbic Link)
   {
     int cx = cardBox(2, 1, "NETWORK", C_TEAL);
-    g_tft.setFont(&fonts::Font0);
-    g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(cx + 7, r2y + 26);
-    g_tft.print(g_ssid.substring(0, 12));
-    g_tft.setTextColor(g_st.online ? C_GREEN : C_AMBER, C_CARD); g_tft.setCursor(cx + 7, r2y + 42);
-    g_tft.print(g_st.online ? "Hub linked" : "Reconnecting");
-    g_tft.setTextColor(C_TEAL, C_CARD); g_tft.setCursor(cx + 7, r2y + 58);
-    g_tft.print(g_pagerMode ? "Mode: Pager" : "Mode: Deck");
+    g_canvas.setFont(&fonts::Font0);
+    g_canvas.setTextColor(C_TEXT, C_CARD); g_canvas.setCursor(cx + 7, r2y + 26);
+    g_canvas.print(g_ssid.substring(0, 12));
+    g_canvas.setTextColor(g_st.online ? C_GREEN : C_AMBER, C_CARD); g_canvas.setCursor(cx + 7, r2y + 42);
+    g_canvas.print(g_st.online ? "Hub linked" : "Reconnecting");
+    g_canvas.setTextColor(C_TEAL, C_CARD); g_canvas.setCursor(cx + 7, r2y + 58);
+    g_canvas.print(g_pagerMode ? "Mode: Pager" : "Mode: Deck");
   }
 }
 
@@ -980,21 +982,21 @@ static void drawAlertsScreen() {
   if (g_pagerMode) {
     int y = TOP_H + 6;
     if (g_pagerLog.empty()) {
-      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_MUTED, C_BG);
-      g_tft.setCursor(x0 + 18, 120); g_tft.print("Listening 906.875 MHz...");
+      g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_MUTED, C_BG);
+      g_canvas.setCursor(x0 + 18, 120); g_canvas.print("Listening 906.875 MHz...");
       return;
     }
     for (size_t i = 0; i < g_pagerLog.size() && i < 5; i++) {
       const auto &m = g_pagerLog[i];
-      g_tft.fillRoundRect(x0, y, w, 38, 7, C_CARD);
-      g_tft.drawRoundRect(x0, y, w, 38, 7, C_BORDER);
-      g_tft.fillCircle(x0 + 16, y + 19, 10, C_AMBER);
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, C_AMBER); g_tft.setTextDatum(MC_DATUM);
-      g_tft.drawString("LR", x0 + 16, y + 19); g_tft.setTextDatum(TL_DATUM);
-      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(x0 + 32, y + 4);
-      g_tft.print(m.text.substring(0, 26));
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(x0 + 32, y + 23);
-      g_tft.printf("RSSI %.0f dBm  SNR %.1f dB", m.rssi, m.snr);
+      g_canvas.fillRoundRect(x0, y, w, 38, 7, C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 38, 7, C_BORDER);
+      g_canvas.fillCircle(x0 + 16, y + 19, 10, C_AMBER);
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_BG, C_AMBER); g_canvas.setTextDatum(MC_DATUM);
+      g_canvas.drawString("LR", x0 + 16, y + 19); g_canvas.setTextDatum(TL_DATUM);
+      g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, C_CARD); g_canvas.setCursor(x0 + 32, y + 4);
+      g_canvas.print(m.text.substring(0, 26));
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.setCursor(x0 + 32, y + 23);
+      g_canvas.printf("RSSI %.0f dBm  SNR %.1f dB", m.rssi, m.snr);
       y += 41;
     }
     return;
@@ -1002,25 +1004,25 @@ static void drawAlertsScreen() {
 
   int y = TOP_H + 6;
   if (g_alerts.empty()) {
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_GREEN, C_BG);
-    g_tft.setCursor(x0 + 40, 118); g_tft.print("All clear - 0 alerts");
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_GREEN, C_BG);
+    g_canvas.setCursor(x0 + 40, 118); g_canvas.print("All clear - 0 alerts");
     return;
   }
   for (size_t i = 0; i < g_alerts.size() && i < 5; i++) {
     const auto &a = g_alerts[i];
     bool sel = ((int)i == g_selIdx);
     uint16_t badgeCol = a.sev == "high" ? C_CORAL : (a.sev == "warn" ? C_AMBER : C_BLUE);
-    g_tft.fillRoundRect(x0, y, w, 38, 7, sel ? C_CARD_HI : C_CARD);
-    g_tft.drawRoundRect(x0, y, w, 38, 7, sel ? C_TEAL : C_BORDER);
-    g_tft.fillCircle(x0 + 16, y + 19, 11, badgeCol);
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_BG, badgeCol); g_tft.setTextDatum(MC_DATUM);
-    g_tft.drawString(a.sev == "high" ? "HI" : (a.sev == "warn" ? "WN" : "IN"), x0 + 16, y + 19);
-    g_tft.setTextDatum(TL_DATUM);
+    g_canvas.fillRoundRect(x0, y, w, 38, 7, sel ? C_CARD_HI : C_CARD);
+    g_canvas.drawRoundRect(x0, y, w, 38, 7, sel ? C_TEAL : C_BORDER);
+    g_canvas.fillCircle(x0 + 16, y + 19, 11, badgeCol);
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_BG, badgeCol); g_canvas.setTextDatum(MC_DATUM);
+    g_canvas.drawString(a.sev == "high" ? "HI" : (a.sev == "warn" ? "WN" : "IN"), x0 + 16, y + 19);
+    g_canvas.setTextDatum(TL_DATUM);
 
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-    g_tft.setCursor(x0 + 33, y + 4); g_tft.print(a.title.substring(0, 26));
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-    g_tft.setCursor(x0 + 33, y + 24); g_tft.print(a.detail.substring(0, 36));
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+    g_canvas.setCursor(x0 + 33, y + 4); g_canvas.print(a.title.substring(0, 26));
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+    g_canvas.setCursor(x0 + 33, y + 24); g_canvas.print(a.detail.substring(0, 36));
     y += 41;
   }
 }
@@ -1029,36 +1031,36 @@ static void drawAlertsScreen() {
 static void drawNodesScreen() {
   int x0 = RAIL_W + 6, w = 320 - x0 - 6;
   // CAIRN segmented filter pills
-  g_tft.fillRoundRect(x0, TOP_H + 5, w, 22, 6, C_CARD);
-  g_tft.drawRoundRect(x0, TOP_H + 5, w, 22, 6, C_BORDER);
+  g_canvas.fillRoundRect(x0, TOP_H + 5, w, 22, 6, C_CARD);
+  g_canvas.drawRoundRect(x0, TOP_H + 5, w, 22, 6, C_BORDER);
   int hw = w / 2;
-  g_tft.fillRoundRect(x0 + 2 + g_nodeTab * hw, TOP_H + 7, hw - 4, 18, 5, C_TEAL_BG);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextDatum(MC_DATUM);
-  g_tft.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_tft.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, TOP_H + 16);
-  g_tft.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_tft.drawString("Live RF (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, TOP_H + 16);
-  g_tft.setTextDatum(TL_DATUM);
+  g_canvas.fillRoundRect(x0 + 2 + g_nodeTab * hw, TOP_H + 7, hw - 4, 18, 5, C_TEAL_BG);
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextDatum(MC_DATUM);
+  g_canvas.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_canvas.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, TOP_H + 16);
+  g_canvas.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_canvas.drawString("Live RF (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, TOP_H + 16);
+  g_canvas.setTextDatum(TL_DATUM);
 
   int y = TOP_H + 32;
   if (g_nodeTab == 0) {
     if (g_trackers.empty()) {
-      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_MUTED, C_BG);
-      g_tft.setCursor(x0 + 18, 120); g_tft.print("No AirTag/Tile detected");
+      g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_MUTED, C_BG);
+      g_canvas.setCursor(x0 + 18, 120); g_canvas.print("No AirTag/Tile detected");
       return;
     }
     for (size_t i = 0; i < g_trackers.size() && i < 5; i++) {
       const auto &t = g_trackers[i];
       bool sel = ((int)i == g_selIdx);
       uint16_t tc = t.trend == "closer" ? C_CORAL : (t.trend == "away" ? C_GREEN : C_TEAL);
-      g_tft.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
-      g_tft.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
-      g_tft.fillCircle(x0 + 12, y + 17, 4, tc);
-      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-      g_tft.setCursor(x0 + 22, y + 3); g_tft.print(t.kind.substring(0, 14));
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-      g_tft.setCursor(x0 + 22, y + 21); g_tft.print(t.id);
-      g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(tc, sel ? C_CARD_HI : C_CARD);
-      g_tft.drawString(String(t.rssi) + "dBm " + t.trend, x0 + w - 8, y + 17);
-      g_tft.setTextDatum(TL_DATUM);
+      g_canvas.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
+      g_canvas.fillCircle(x0 + 12, y + 17, 4, tc);
+      g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+      g_canvas.setCursor(x0 + 22, y + 3); g_canvas.print(t.kind.substring(0, 14));
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+      g_canvas.setCursor(x0 + 22, y + 21); g_canvas.print(t.id);
+      g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(tc, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawString(String(t.rssi) + "dBm " + t.trend, x0 + w - 8, y + 17);
+      g_canvas.setTextDatum(TL_DATUM);
       y += 37;
     }
   } else {
@@ -1066,16 +1068,16 @@ static void drawNodesScreen() {
       const auto &d = g_dots[i];
       bool sel = ((int)i == g_selIdx);
       uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
-      g_tft.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
-      g_tft.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
-      g_tft.fillCircle(x0 + 12, y + 17, 4, col);
-      g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
-      g_tft.setCursor(x0 + 22, y + 3); g_tft.print((d.name.length() ? d.name : d.id).substring(0, 18));
-      g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
-      g_tft.setCursor(x0 + 22, y + 21); g_tft.print(d.type + " " + d.id);
-      g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(C_TEAL, sel ? C_CARD_HI : C_CARD);
-      g_tft.drawString(String(d.rssi) + " dBm", x0 + w - 8, y + 17);
-      g_tft.setTextDatum(TL_DATUM);
+      g_canvas.fillRoundRect(x0, y, w, 34, 6, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawRoundRect(x0, y, w, 34, 6, sel ? C_TEAL : C_BORDER);
+      g_canvas.fillCircle(x0 + 12, y + 17, 4, col);
+      g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, sel ? C_CARD_HI : C_CARD);
+      g_canvas.setCursor(x0 + 22, y + 3); g_canvas.print((d.name.length() ? d.name : d.id).substring(0, 18));
+      g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, sel ? C_CARD_HI : C_CARD);
+      g_canvas.setCursor(x0 + 22, y + 21); g_canvas.print(d.type + " " + d.id);
+      g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(C_TEAL, sel ? C_CARD_HI : C_CARD);
+      g_canvas.drawString(String(d.rssi) + " dBm", x0 + w - 8, y + 17);
+      g_canvas.setTextDatum(TL_DATUM);
       y += 37;
     }
   }
@@ -1099,48 +1101,48 @@ static void drawSpectrumScreen() {
   };
   for (int i = 0; i < 4; i++) {
     int bx = x0 + i * (mw + 3);
-    g_tft.fillRoundRect(bx, my, mw, 32, 5, C_CARD);
-    g_tft.drawRoundRect(bx, my, mw, 32, 5, C_BORDER);
-    g_tft.setFont(&fonts::Font0); g_tft.setTextDatum(TC_DATUM);
-    g_tft.setTextColor(C_MUTED, C_CARD); g_tft.drawString(mb[i].k, bx + mw / 2, my + 4);
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(mb[i].c, C_CARD);
-    g_tft.drawString(mb[i].v, bx + mw / 2, my + 14);
+    g_canvas.fillRoundRect(bx, my, mw, 32, 5, C_CARD);
+    g_canvas.drawRoundRect(bx, my, mw, 32, 5, C_BORDER);
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextDatum(TC_DATUM);
+    g_canvas.setTextColor(C_MUTED, C_CARD); g_canvas.drawString(mb[i].k, bx + mw / 2, my + 4);
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(mb[i].c, C_CARD);
+    g_canvas.drawString(mb[i].v, bx + mw / 2, my + 14);
   }
-  g_tft.setTextDatum(TL_DATUM);
+  g_canvas.setTextDatum(TL_DATUM);
 
   // Target subtitle
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.setCursor(x0 + 2, my + 36);
-  g_tft.print(g_huntId.isEmpty() ? "Live Peak RF Activity (Select a Node to Geiger Hunt)" : ("HUNTING: " + g_huntName + " (" + g_huntId + ")").substring(0, 44));
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEAL, C_BG); g_canvas.setCursor(x0 + 2, my + 36);
+  g_canvas.print(g_huntId.isEmpty() ? "Live Peak RF Activity (Select a Node to Geiger Hunt)" : ("HUNTING: " + g_huntName + " (" + g_huntId + ")").substring(0, 44));
 
   // Upper Oscilloscope Box (CAIRN teal trace + amber dashed threshold)
   int gy = my + 48, gh = 72;
-  g_tft.fillRoundRect(x0, gy, w, gh, 6, C_BG);
-  g_tft.drawRoundRect(x0, gy, w, gh, 6, C_BORDER);
-  for (int x = x0 + 4; x < x0 + w - 4; x += 6) g_tft.drawFastHLine(x, gy + 18, 3, C_AMBER);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_DIM, C_BG);
-  g_tft.setCursor(x0 + 4, gy + 6);  g_tft.print("-45");
-  g_tft.setCursor(x0 + 4, gy + 32); g_tft.print("-70");
-  g_tft.setCursor(x0 + 4, gy + 58); g_tft.print("-95");
+  g_canvas.fillRoundRect(x0, gy, w, gh, 6, C_BG);
+  g_canvas.drawRoundRect(x0, gy, w, gh, 6, C_BORDER);
+  for (int x = x0 + 4; x < x0 + w - 4; x += 6) g_canvas.drawFastHLine(x, gy + 18, 3, C_AMBER);
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_DIM, C_BG);
+  g_canvas.setCursor(x0 + 4, gy + 6);  g_canvas.print("-45");
+  g_canvas.setCursor(x0 + 4, gy + 32); g_canvas.print("-70");
+  g_canvas.setCursor(x0 + 4, gy + 58); g_canvas.print("-95");
 
   for (size_t i = 1; i < g_specTrace.size(); i++) {
     int x1 = x0 + 24 + (int)((i - 1) * (w - 28) / max(1, WF_COLS - 1));
     int x2 = x0 + 24 + (int)(i * (w - 28) / max(1, WF_COLS - 1));
     int y1 = gy + gh - 4 - constrain((g_specTrace[i - 1] + 105) * (gh - 8) / 65, 2, gh - 8);
     int y2 = gy + gh - 4 - constrain((g_specTrace[i] + 105) * (gh - 8) / 65, 2, gh - 8);
-    g_tft.drawLine(x1, y1, x2, y2, C_TEAL);
+    g_canvas.drawLine(x1, y1, x2, y2, C_TEAL);
   }
 
   // Lower Thermal Waterfall Spectrogram (CAIRN Signature!)
   int wy = gy + gh + 5, wh = 234 - wy;
-  g_tft.fillRoundRect(x0, wy, w, wh, 6, C_BG);
-  g_tft.drawRoundRect(x0, wy, w, wh, 6, C_BORDER);
+  g_canvas.fillRoundRect(x0, wy, w, wh, 6, C_BG);
+  g_canvas.drawRoundRect(x0, wy, w, wh, 6, C_BORDER);
   int cellW = max(2, (w - 6) / WF_COLS);
   int cellH = max(2, (wh - 6) / WF_ROWS);
   for (int r = 0; r < WF_ROWS && (wy + 3 + r * cellH) < (wy + wh - 3); r++) {
     for (int c = 0; c < WF_COLS; c++) {
       uint8_t v = g_waterfall[r][c];
       if (v >= 35) {
-        g_tft.fillRect(x0 + 3 + c * cellW, wy + 3 + r * cellH, cellW, cellH, heatColor(v));
+        g_canvas.fillRect(x0 + 3 + c * cellW, wy + 3 + r * cellH, cellW, cellH, heatColor(v));
       }
     }
   }
@@ -1152,34 +1154,34 @@ static void drawRadarScreen() {
   int cx = x0 + w / 2, cy = TOP_H + (240 - TOP_H) / 2;
   int maxR = 88;
 
-  for (int i = 1; i <= 3; i++) g_tft.drawCircle(cx, cy, maxR * i / 3, C_BORDER);
-  g_tft.drawFastHLine(cx - maxR, cy, maxR * 2, C_BORDER);
-  g_tft.drawFastVLine(cx, cy - maxR, maxR * 2, C_BORDER);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG);
-  g_tft.setCursor(cx - 3, cy - maxR - 10); g_tft.print("N");
+  for (int i = 1; i <= 3; i++) g_canvas.drawCircle(cx, cy, maxR * i / 3, C_BORDER);
+  g_canvas.drawFastHLine(cx - maxR, cy, maxR * 2, C_BORDER);
+  g_canvas.drawFastVLine(cx, cy - maxR, maxR * 2, C_BORDER);
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_TEAL, C_BG);
+  g_canvas.setCursor(cx - 3, cy - maxR - 10); g_canvas.print("N");
 
   for (const auto &d : g_dots) {
     int r = constrain(d.rssi, -100, -30);
     int dist = max(10, (int)(((float)(r + 30) / -70.0f) * maxR));
     float ang = ((hashStr(d.id) % 3600) / 3600.0f) * 6.28318f;
     uint16_t col = d.drone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
-    g_tft.fillCircle(cx + (int)(cosf(ang) * dist), cy + (int)(sinf(ang) * dist), d.drone ? 5 : 3, col);
+    g_canvas.fillCircle(cx + (int)(cosf(ang) * dist), cy + (int)(sinf(ang) * dist), d.drone ? 5 : 3, col);
   }
-  g_tft.fillCircle(cx, cy, 4, C_TEAL);
-  g_tft.fillCircle(cx, cy, 2, C_TEXT);
+  g_canvas.fillCircle(cx, cy, 4, C_TEAL);
+  g_canvas.fillCircle(cx, cy, 2, C_TEXT);
 
   // Bottom-left CAIRN pill count
-  g_tft.fillRoundRect(x0 + 4, 214, 108, 20, 10, C_CARD);
-  g_tft.drawRoundRect(x0 + 4, 214, 108, 20, 10, C_BORDER);
-  g_tft.setTextColor(C_TEXT, C_CARD); g_tft.setCursor(x0 + 14, 220);
-  g_tft.printf("%u signals live", (unsigned)g_dots.size());
+  g_canvas.fillRoundRect(x0 + 4, 214, 108, 20, 10, C_CARD);
+  g_canvas.drawRoundRect(x0 + 4, 214, 108, 20, 10, C_BORDER);
+  g_canvas.setTextColor(C_TEXT, C_CARD); g_canvas.setCursor(x0 + 14, 220);
+  g_canvas.printf("%u signals live", (unsigned)g_dots.size());
 }
 
 // --- Screen 5: CAIRN Quick Panel (4x2 Tiles + Teal Sliders!) ---
 static void drawQuickPanelScreen() {
   int x0 = RAIL_W + 8, w = 320 - x0 - 8;
-  g_tft.fillRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_RAIL);
-  g_tft.drawRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_BORDER);
+  g_canvas.fillRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_RAIL);
+  g_canvas.drawRoundRect(x0 - 2, TOP_H + 4, w + 4, 232 - TOP_H, 10, C_BORDER);
 
   struct QTile { const char *name; const char *sub; bool on; };
   QTile tiles[4] = {
@@ -1193,44 +1195,44 @@ static void drawQuickPanelScreen() {
     int tx = x0 + 3 + i * (tw + 3);
     bool sel = (g_selIdx == i);
     uint16_t bg = tiles[i].on ? C_TEAL_BG : C_CARD;
-    g_tft.fillRoundRect(tx, ty, tw, th, 8, bg);
-    g_tft.drawRoundRect(tx, ty, tw, th, 8, sel ? C_TEAL : (tiles[i].on ? C_TEAL : C_BORDER));
-    g_tft.fillCircle(tx + 12, ty + 14, 4, tiles[i].on ? C_TEAL : C_MUTED);
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, bg); g_tft.setCursor(tx + 6, ty + 24);
-    g_tft.print(tiles[i].name);
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(tiles[i].on ? C_TEAL : C_MUTED, bg); g_tft.setCursor(tx + 6, ty + 41);
-    g_tft.print(tiles[i].sub);
+    g_canvas.fillRoundRect(tx, ty, tw, th, 8, bg);
+    g_canvas.drawRoundRect(tx, ty, tw, th, 8, sel ? C_TEAL : (tiles[i].on ? C_TEAL : C_BORDER));
+    g_canvas.fillCircle(tx + 12, ty + 14, 4, tiles[i].on ? C_TEAL : C_MUTED);
+    g_canvas.setFont(&fonts::Font2); g_canvas.setTextColor(C_TEXT, bg); g_canvas.setCursor(tx + 6, ty + 24);
+    g_canvas.print(tiles[i].name);
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(tiles[i].on ? C_TEAL : C_MUTED, bg); g_canvas.setCursor(tx + 6, ty + 41);
+    g_canvas.print(tiles[i].sub);
   }
 
   // CAIRN Brightness & Keyboard Light Sliders (with crisp white circular knob!)
   auto drawSlider = [&](int y, const char *lbl, uint8_t pct) {
-    g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_RAIL); g_tft.setCursor(x0 + 6, y); g_tft.print(lbl);
+    g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_RAIL); g_canvas.setCursor(x0 + 6, y); g_canvas.print(lbl);
     int sx = x0 + 46, sw = w - 88;
-    g_tft.fillRoundRect(sx, y + 1, sw, 6, 3, C_CARD_HI);
+    g_canvas.fillRoundRect(sx, y + 1, sw, 6, 3, C_CARD_HI);
     int fw = max(6, sw * pct / 100);
-    g_tft.fillRoundRect(sx, y + 1, fw, 6, 3, C_TEAL);
-    g_tft.fillCircle(sx + fw, y + 4, 7, C_TEXT);
-    g_tft.setTextDatum(MR_DATUM); g_tft.setTextColor(C_TEXT, C_RAIL);
-    g_tft.drawString(String(pct) + "%", x0 + w - 4, y + 4);
-    g_tft.setTextDatum(TL_DATUM);
+    g_canvas.fillRoundRect(sx, y + 1, fw, 6, 3, C_TEAL);
+    g_canvas.fillCircle(sx + fw, y + 4, 7, C_TEXT);
+    g_canvas.setTextDatum(MR_DATUM); g_canvas.setTextColor(C_TEXT, C_RAIL);
+    g_canvas.drawString(String(pct) + "%", x0 + w - 4, y + 4);
+    g_canvas.setTextDatum(TL_DATUM);
   };
   drawSlider(ty + 74,  "DISP", g_brightness);
   drawSlider(ty + 108, "KEYS", g_kbLight);
 
   // CAIRN Footer Telemetry Line
-  g_tft.drawFastHLine(x0 + 4, 200, w - 8, C_BORDER);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_RAIL);
-  g_tft.setCursor(x0 + 6, 208);
-  g_tft.printf("RayScout OS v0.7 • Nodes: %d • Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
-  g_tft.setTextColor(C_TEAL, C_RAIL); g_tft.setCursor(x0 + 6, 220);
-  g_tft.print("[1-6] Screens  [B] Bright  [P] Pager  [C] Wi-Fi");
+  g_canvas.drawFastHLine(x0 + 4, 200, w - 8, C_BORDER);
+  g_canvas.setFont(&fonts::Font0); g_canvas.setTextColor(C_MUTED, C_RAIL);
+  g_canvas.setCursor(x0 + 6, 208);
+  g_canvas.printf("RayScout OS v0.7 • Nodes: %d • Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
+  g_canvas.setTextColor(C_TEAL, C_RAIL); g_canvas.setCursor(x0 + 6, 220);
+  g_canvas.print("[1-6] Screens  [B] Bright  [P] Pager  [C] Wi-Fi");
 }
 
 static void renderAll() {
   digitalWrite(TDECK_LORA_CS, HIGH);
   digitalWrite(TDECK_SD_CS, HIGH);
-  g_tft.startWrite();
-  g_tft.fillRect(RAIL_W, TOP_H, 320 - RAIL_W, 240 - TOP_H, C_BG);
+  
+  g_canvas.fillRect(RAIL_W, TOP_H, 320 - RAIL_W, 240 - TOP_H, C_BG);
   drawCairnChrome();
   switch (g_scr) {
     case SCR_HOME:     drawHomeScreen(); break;
@@ -1240,6 +1242,8 @@ static void renderAll() {
     case SCR_RADAR:    drawRadarScreen(); break;
     case SCR_QUICK:    drawQuickPanelScreen(); break;
   }
+  g_tft.startWrite();
+  if (g_canvasReady) g_canvas.pushSprite(0, 0);
   g_tft.endWrite();
   g_dirty = false;
 }
@@ -1362,6 +1366,8 @@ void setup() {
   loadConfig();
   g_tft.init();
   g_tft.setRotation(1);
+  g_canvas.setColorDepth(8);
+  g_canvasReady = (g_canvas.createSprite(320, 240) != nullptr);
   applyLights();
   initTouchGT911();
 
