@@ -87,7 +87,19 @@ static uint8_t g_waterfall[WF_ROWS][WF_COLS];
 static uint32_t g_lastGeigerTick = 0;
 static uint32_t g_lastPoll = 0;
 static uint32_t g_lastAlertBeepId = 0;
-static bool g_dirty = true;
+static volatile bool g_dirty = true;
+static volatile bool g_pollNow = false;
+static volatile bool g_inSetup = false;
+static volatile bool g_pendingHighBeep = false;
+static SemaphoreHandle_t g_dataMux = nullptr;
+
+// Smooth touch-scroll & gesture state
+static int g_nodesScroll = 0;
+static int g_alertsScroll = 0;
+static bool g_touchDown = false;
+static bool g_touchDragging = false;
+static bool g_touchHandledOnPress = false;
+static int g_touchStartX = 0, g_touchStartY = 0, g_touchAccumY = 0;
 
 static inline const lgfx::IFont *pickFont(bool hd, const lgfx::IFont *a, const lgfx::IFont *b) { return hd ? a : b; }
 
@@ -213,87 +225,147 @@ static bool httpGetJson(const String &path, JsonDocument &doc) {
 }
 
 static void pollOrbicHub() {
+  if (g_inSetup || WiFi.status() != WL_CONNECTED) return;
+
+  // Snapshot UI screen & target under short lock so HTTP never blocks UI/touch.
+  CairnScreen scr = SCR_HOME;
+  int nodeTab = 0;
+  String huntId;
+  if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+    scr = g_scr;
+    nodeTab = g_nodeTab;
+    huntId = g_huntId;
+    xSemaphoreGive(g_dataMux);
+  }
+
   JsonDocument doc;
-  if (!httpGetJson("/api/v1/status", doc)) { g_st.hubOnline = false; g_dirty = true; return; }
-  g_st.hubOnline    = true;
-  g_st.wifi         = doc["stats"]["wifi"] | 0;
-  g_st.cell         = doc["stats"]["cell"] | 0;
-  g_st.ble          = doc["stats"]["ble"] | 0;
-  g_st.probe        = doc["stats"]["probe"] | 0;
-  g_st.lora         = doc["stats"]["lora"] | 0;
-  g_st.totalObs     = doc["stats"]["total_obs"] | 0;
-  g_st.alertsOpen   = doc["stats"]["alerts_open"] | 0;
-  g_st.driveMiles   = doc["drive"]["distance_mi"] | 0.0f;
-  g_st.netPerMin    = doc["drive"]["networks_per_min"] | 0.0f;
-  g_st.uptimeS      = doc["uptime_s"] | 0;
-  g_st.gpsValid     = doc["gps"]["valid"] | false;
-  g_st.gpsLat       = doc["gps"]["lat"] | 0.0;
-  g_st.gpsLon       = doc["gps"]["lon"] | 0.0;
-  g_st.rhReachable  = doc["rayhunter"]["reachable"] | false;
-  g_st.rhRecording  = doc["rayhunter"]["active_recording"] | false;
-  g_st.rhHigh       = doc["rayhunter"]["high_warnings"] | 0;
-  g_st.rhWarns      = doc["rayhunter"]["warning_count"] | 0;
-  g_st.rhBatt       = doc["rayhunter"]["battery_level"] | -1;
-  g_st.rhLatestWarn = String(doc["rayhunter"]["latest_warning"] | "");
+  if (!httpGetJson("/api/v1/status", doc)) {
+    if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+      g_st.hubOnline = false;
+      xSemaphoreGive(g_dataMux);
+    }
+    g_dirty = true;
+    return;
+  }
+
+  HudStatus st;
+  st.hubOnline    = true;
+  st.wifi         = doc["stats"]["wifi"] | 0;
+  st.cell         = doc["stats"]["cell"] | 0;
+  st.ble          = doc["stats"]["ble"] | 0;
+  st.probe        = doc["stats"]["probe"] | 0;
+  st.lora         = doc["stats"]["lora"] | 0;
+  st.totalObs     = doc["stats"]["total_obs"] | 0;
+  st.alertsOpen   = doc["stats"]["alerts_open"] | 0;
+  st.driveMiles   = doc["drive"]["distance_mi"] | 0.0f;
+  st.netPerMin    = doc["drive"]["networks_per_min"] | 0.0f;
+  st.uptimeS      = doc["uptime_s"] | 0;
+  st.gpsValid     = doc["gps"]["valid"] | false;
+  st.gpsLat       = doc["gps"]["lat"] | 0.0;
+  st.gpsLon       = doc["gps"]["lon"] | 0.0;
+  st.rhReachable  = doc["rayhunter"]["reachable"] | false;
+  st.rhRecording  = doc["rayhunter"]["active_recording"] | false;
+  st.rhHigh       = doc["rayhunter"]["high_warnings"] | 0;
+  st.rhWarns      = doc["rayhunter"]["warning_count"] | 0;
+  st.rhBatt       = doc["rayhunter"]["battery_level"] | -1;
+  st.rhLatestWarn = String(doc["rayhunter"]["latest_warning"] | "");
   int xc = 0;
   for (JsonObject c : doc["companions"].as<JsonArray>()) if (c["connected"] | false) xc++;
-  g_st.xiaoCount = xc;
+  st.xiaoCount = xc;
 
-  if (g_scr == SCR_HOME || g_scr == SCR_ALERTS) {
+  bool gotAlerts = false, gotTrackers = false, gotDots = false, gotHunt = false;
+  std::vector<HudAlertItem> alerts;
+  std::vector<HudTrackerItem> trackers;
+  std::vector<HudRadarDot> dots;
+  int peak = -102;
+  int huntRssi = -95, huntBest = -95;
+  String huntName, huntTrend = "steady";
+
+  if (scr == SCR_HOME || scr == SCR_ALERTS) {
     JsonDocument ad;
-    if (httpGetJson("/api/v1/alerts?limit=8", ad)) {
-      g_alerts.clear();
+    if (httpGetJson("/api/v1/alerts?limit=24", ad)) {
+      gotAlerts = true;
       for (JsonObject a : ad.as<JsonArray>()) {
-        if (g_alerts.size() >= 8) break;
+        if (alerts.size() >= 24) break;
         HudAlertItem it;
         it.id = String(a["id"]|""); it.severity = String(a["severity"]|"info");
         it.title = String(a["title"]|""); it.detail = String(a["detail"]|""); it.deviceId = String(a["device_id"]|"");
-        g_alerts.push_back(it);
-      }
-      if (!g_alerts.empty() && g_audioEnabled && g_alerts[0].severity == "high") {
-        uint32_t h = hashStr(g_alerts[0].id);
-        if (h != g_lastAlertBeepId) { g_lastAlertBeepId = h; M5.Speaker.tone(1100, 180); }
+        alerts.push_back(it);
       }
     }
   }
-  if (g_scr == SCR_HOME || g_scr == SCR_NODES) {
+  if (scr == SCR_HOME || scr == SCR_NODES) {
     JsonDocument td;
     if (httpGetJson("/api/v1/trackers", td)) {
-      g_trackers.clear();
+      gotTrackers = true;
       for (JsonObject t : td.as<JsonArray>()) {
-        if (g_trackers.size() >= 8) break;
+        if (trackers.size() >= 24) break;
         HudTrackerItem ti;
         ti.id = String(t["id"]|""); ti.kind = String(t["kind"]|"Tracker"); ti.trend = String(t["trend"]|"steady");
         ti.rssi = t["rssi"]|-90; ti.bestRssi = t["best_rssi"]|-90; ti.durationS = t["duration_s"]|0;
-        g_trackers.push_back(ti);
+        trackers.push_back(ti);
       }
     }
   }
-  if (g_scr == SCR_RADAR || (g_scr == SCR_NODES && g_nodeTab == 1) || (g_scr == SCR_SPECTRUM && g_huntId.isEmpty())) {
+  if (scr == SCR_RADAR || scr == SCR_NODES || (scr == SCR_SPECTRUM && huntId.isEmpty())) {
     JsonDocument od;
-    if (httpGetJson("/api/v1/observations?limit=55", od)) {
-      g_dots.clear();
-      int peak = -102;
+    if (httpGetJson("/api/v1/observations?limit=60", od)) {
+      gotDots = true;
       for (JsonObject o : od.as<JsonArray>()) {
         HudRadarDot d; d.id = String(o["id"]|""); d.name = String(o["name"]|""); d.type = String(o["type"]|"WIFI");
         d.rssi = o["rssi"]|-90; d.isDrone = !o["remote_id"].isNull();
         if (d.rssi > peak) peak = d.rssi;
-        g_dots.push_back(d);
+        dots.push_back(d);
       }
+    }
+  }
+  if (scr == SCR_SPECTRUM && !huntId.isEmpty()) {
+    JsonDocument hd;
+    if (httpGetJson("/api/v1/hunt?id=" + huntId, hd)) {
+      gotHunt = true;
+      huntRssi  = hd["observation"]["rssi"] | -95;
+      huntBest  = hd["observation"]["best_rssi"] | huntRssi;
+      huntName  = String(hd["observation"]["name"] | huntId);
+      huntTrend = String(hd["trend"] | "steady");
+    }
+  }
+
+  // Commit fresh snapshot atomically in < 1 ms.
+  if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(100)) == pdTRUE) {
+    g_st = st;
+    if (gotAlerts) {
+      g_alerts = std::move(alerts);
+      if (!g_alerts.empty() && g_alerts[0].severity == "high") {
+        uint32_t h = hashStr(g_alerts[0].id);
+        if (h != g_lastAlertBeepId) { g_lastAlertBeepId = h; g_pendingHighBeep = true; }
+      }
+    }
+    if (gotTrackers) g_trackers = std::move(trackers);
+    if (gotDots) {
+      g_dots = std::move(dots);
       if (g_huntId.isEmpty()) pushWaterfallSample(peak);
     }
-  }
-  if (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) {
-    JsonDocument hd;
-    if (httpGetJson("/api/v1/hunt?id=" + g_huntId, hd)) {
-      g_huntRssi  = hd["observation"]["rssi"] | -95;
-      g_huntBest  = hd["observation"]["best_rssi"] | g_huntRssi;
-      g_huntName  = String(hd["observation"]["name"] | g_huntId);
-      g_huntTrend = String(hd["trend"] | "steady");
+    if (gotHunt && g_huntId == huntId) {
+      g_huntRssi = huntRssi; g_huntBest = huntBest; g_huntName = huntName; g_huntTrend = huntTrend;
       pushWaterfallSample(g_huntRssi);
     }
+    xSemaphoreGive(g_dataMux);
   }
   g_dirty = true;
+}
+
+static void hubPollTask(void *param) {
+  (void)param;
+  for (;;) {
+    uint32_t now = millis();
+    uint32_t interval = (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) ? HUD_GEIGER_POLL_MS : HUD_POLL_MS;
+    if (!g_inSetup && (g_pollNow || (now - g_lastPoll) >= interval)) {
+      g_pollNow = false;
+      g_lastPoll = millis();
+      pollOrbicHub();
+    }
+    vTaskDelay(pdMS_TO_TICKS(40));
+  }
 }
 
 // ============================================================================
@@ -567,17 +639,67 @@ static void drawHomeScreen(int W, int H, int railW, int topH) {
   }
 }
 
-static void drawAlertsScreen(int W, int H, int railW, int topH) {
+static void drawScrollFooter(int W, int H, int railW, int scrollIdx, int visibleCnt, int totalCnt) {
   bool hd = (W >= 800);
   int pad = hd ? 20 : 6, x0 = railW + pad, w = W - x0 - pad;
-  int rowH = hd ? 82 : 38, gap = hd ? 10 : 4, y = topH + pad;
+  int barH = hd ? 54 : 26, by = H - barH - (hd ? 10 : 4);
+  g_canvas.fillRoundRect(x0, by, w, barH, hd ? 10 : 5, C_RAIL);
+  g_canvas.drawRoundRect(x0, by, w, barH, hd ? 10 : 5, C_BORDER);
+
+  int first = totalCnt > 0 ? (scrollIdx + 1) : 0;
+  int last  = min(totalCnt, scrollIdx + visibleCnt);
+  g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0));
+  g_canvas.setTextColor(C_MUTED, C_RAIL);
+  g_canvas.setTextDatum(ML_DATUM);
+  g_canvas.drawString(String(first) + "-" + String(last) + " of " + String(totalCnt) + (hd ? "  |  Swipe list or tap buttons" : ""), x0 + (hd ? 16 : 6), by + barH / 2);
+
+  int btnW = hd ? 132 : 52, btnH = barH - (hd ? 10 : 4), btnY = by + (hd ? 5 : 2);
+  int dnX = x0 + w - btnW - (hd ? 8 : 4);
+  int upX = dnX - btnW - (hd ? 10 : 4);
+  bool canUp = (scrollIdx > 0);
+  bool canDn = (scrollIdx + visibleCnt < totalCnt);
+
+  g_canvas.fillRoundRect(upX, btnY, btnW, btnH, hd ? 8 : 4, canUp ? C_TEAL_BG : C_CARD);
+  g_canvas.drawRoundRect(upX, btnY, btnW, btnH, hd ? 8 : 4, canUp ? C_TEAL : C_BORDER);
+  g_canvas.setTextDatum(MC_DATUM); g_canvas.setTextColor(canUp ? C_TEXT : C_DIM, canUp ? C_TEAL_BG : C_CARD);
+  g_canvas.drawString(hd ? "UP ^" : "UP", upX + btnW / 2, btnY + btnH / 2);
+
+  g_canvas.fillRoundRect(dnX, btnY, btnW, btnH, hd ? 8 : 4, canDn ? C_TEAL_BG : C_CARD);
+  g_canvas.drawRoundRect(dnX, btnY, btnW, btnH, hd ? 8 : 4, canDn ? C_TEAL : C_BORDER);
+  g_canvas.setTextColor(canDn ? C_TEXT : C_DIM, canDn ? C_TEAL_BG : C_CARD);
+  g_canvas.drawString(hd ? "DOWN v" : "DN", dnX + btnW / 2, btnY + btnH / 2);
+  g_canvas.setTextDatum(TL_DATUM);
+}
+
+static void drawScrollbarTrack(int x, int yTop, int trackH, int scrollIdx, int visibleCnt, int totalCnt, bool hd) {
+  if (totalCnt <= visibleCnt || trackH < 20) return;
+  int tw = hd ? 8 : 4;
+  g_canvas.fillRoundRect(x, yTop, tw, trackH, tw / 2, C_CARD_HI);
+  int thumbH = max(hd ? 34 : 14, trackH * visibleCnt / totalCnt);
+  int maxScroll = max(1, totalCnt - visibleCnt);
+  int thumbY = yTop + (trackH - thumbH) * constrain(scrollIdx, 0, maxScroll) / maxScroll;
+  g_canvas.fillRoundRect(x, thumbY, tw, thumbH, tw / 2, C_TEAL);
+}
+
+static void drawAlertsScreen(int W, int H, int railW, int topH) {
+  bool hd = (W >= 800);
+  int pad = hd ? 20 : 6, sbW = hd ? 16 : 8, x0 = railW + pad, w = W - x0 - pad - sbW;
+  int barReserve = hd ? 72 : 34;
+  int rowH = hd ? 82 : 38, gap = hd ? 10 : 4, yTop = topH + pad;
+  int availH = H - yTop - barReserve;
+  int visCnt = max(1, availH / (rowH + gap));
+  int total = (int)g_alerts.size();
+  int maxScroll = max(0, total - visCnt);
+  g_alertsScroll = constrain(g_alertsScroll, 0, maxScroll);
+
   if (g_alerts.empty()) {
     g_canvas.setTextDatum(MC_DATUM); g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2));
     g_canvas.setTextColor(C_GREEN, C_BG);
     g_canvas.drawString("All clear - 0 alerts", railW + (W - railW) / 2, (topH + H) / 2);
     g_canvas.setTextDatum(TL_DATUM); return;
   }
-  for (size_t i = 0; i < g_alerts.size() && (y + rowH) <= H - pad; i++) {
+  int y = yTop;
+  for (int i = g_alertsScroll; i < total && (i - g_alertsScroll) < visCnt; i++) {
     const auto &a = g_alerts[i];
     uint16_t bc = a.severity == "high" ? C_CORAL : (a.severity == "warn" ? C_AMBER : C_BLUE);
     g_canvas.fillRoundRect(x0, y, w, rowH, hd ? 12 : 6, C_CARD);
@@ -593,30 +715,42 @@ static void drawAlertsScreen(int W, int H, int railW, int topH) {
     g_canvas.setCursor(x0 + (hd ? 76 : 32), y + (hd ? 48 : 22)); g_canvas.print(a.detail.substring(0, hd ? 70 : 34));
     y += rowH + gap;
   }
+  drawScrollbarTrack(x0 + w + (hd ? 6 : 2), yTop, availH - gap, g_alertsScroll, visCnt, total, hd);
+  drawScrollFooter(W, H, railW, g_alertsScroll, visCnt, total);
 }
 
 static void drawNodesScreen(int W, int H, int railW, int topH) {
   bool hd = (W >= 800);
-  int pad = hd ? 20 : 6, x0 = railW + pad, w = W - x0 - pad;
-  int pillH = hd ? 48 : 22;
-  g_canvas.fillRoundRect(x0, topH + pad, w, pillH, hd ? 12 : 6, C_CARD);
-  g_canvas.drawRoundRect(x0, topH + pad, w, pillH, hd ? 12 : 6, C_BORDER);
-  int hw = w / 2;
+  int pad = hd ? 20 : 6, sbW = hd ? 16 : 8, x0 = railW + pad, fullW = W - x0 - pad, w = fullW - sbW;
+  int pillH = hd ? 52 : 24;
+  g_canvas.fillRoundRect(x0, topH + pad, fullW, pillH, hd ? 12 : 6, C_CARD);
+  g_canvas.drawRoundRect(x0, topH + pad, fullW, pillH, hd ? 12 : 6, C_BORDER);
+  int hw = fullW / 2;
   g_canvas.fillRoundRect(x0 + 4 + g_nodeTab * hw, topH + pad + 4, hw - 8, pillH - 8, hd ? 10 : 5, C_TEAL_BG);
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0)); g_canvas.setTextDatum(MC_DATUM);
   g_canvas.setTextColor(g_nodeTab == 0 ? C_TEAL : C_MUTED); g_canvas.drawString("BLE Trackers (" + String(g_trackers.size()) + ")", x0 + hw / 2, topH + pad + pillH / 2);
   g_canvas.setTextColor(g_nodeTab == 1 ? C_TEAL : C_MUTED); g_canvas.drawString("Live RF Spectrum (" + String(g_dots.size()) + ")", x0 + hw + hw / 2, topH + pad + pillH / 2);
   g_canvas.setTextDatum(TL_DATUM);
 
-  int rowH = hd ? 76 : 34, gap = hd ? 10 : 4, y = topH + pad + pillH + (hd ? 14 : 6);
+  int barReserve = hd ? 72 : 34;
+  int rowH = hd ? 76 : 34, gap = hd ? 10 : 4, yTop = topH + pad + pillH + (hd ? 12 : 6);
+  int availH = H - yTop - barReserve;
+  int visCnt = max(1, availH / (rowH + gap));
+  int total = (g_nodeTab == 0) ? (int)g_trackers.size() : (int)g_dots.size();
+  int maxScroll = max(0, total - visCnt);
+  g_nodesScroll = constrain(g_nodesScroll, 0, maxScroll);
+
+  int y = yTop;
   if (g_nodeTab == 0) {
     if (g_trackers.empty()) {
       g_canvas.setTextDatum(MC_DATUM); g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2));
       g_canvas.setTextColor(C_MUTED, C_BG);
       g_canvas.drawString("No AirTag / Tile / SmartTag detected yet", railW + (W - railW) / 2, (topH + H) / 2);
-      g_canvas.setTextDatum(TL_DATUM); return;
+      g_canvas.setTextDatum(TL_DATUM);
+      drawScrollFooter(W, H, railW, 0, visCnt, 0);
+      return;
     }
-    for (size_t i = 0; i < g_trackers.size() && (y + rowH) <= H - pad; i++) {
+    for (int i = g_nodesScroll; i < total && (i - g_nodesScroll) < visCnt; i++) {
       const auto &t = g_trackers[i];
       uint16_t tc = t.trend == "closer" ? C_CORAL : (t.trend == "away" ? C_GREEN : C_TEAL);
       g_canvas.fillRoundRect(x0, y, w, rowH, hd ? 12 : 6, C_CARD);
@@ -629,7 +763,7 @@ static void drawNodesScreen(int W, int H, int railW, int topH) {
       y += rowH + gap;
     }
   } else {
-    for (size_t i = 0; i < g_dots.size() && (y + rowH) <= H - pad; i++) {
+    for (int i = g_nodesScroll; i < total && (i - g_nodesScroll) < visCnt; i++) {
       const auto &d = g_dots[i];
       uint16_t col = d.isDrone ? C_ORANGE : (d.type == "BLE" ? C_PINK : (d.type == "LTE" ? C_GREEN : C_BLUE));
       g_canvas.fillRoundRect(x0, y, w, rowH, hd ? 12 : 6, C_CARD);
@@ -645,6 +779,8 @@ static void drawNodesScreen(int W, int H, int railW, int topH) {
       y += rowH + gap;
     }
   }
+  drawScrollbarTrack(x0 + w + (hd ? 6 : 2), yTop, availH - gap, g_nodesScroll, visCnt, total, hd);
+  drawScrollFooter(W, H, railW, g_nodesScroll, visCnt, total);
 }
 
 static void drawSpectrumScreen(int W, int H, int railW, int topH) {
@@ -781,7 +917,7 @@ static void drawQuickPanelScreen(int W, int H, int railW, int topH) {
   g_canvas.drawFastHLine(x0 + pad, fy - (hd ? 18 : 6), w - pad * 2, C_BORDER);
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu18, &fonts::Font0)); g_canvas.setTextColor(C_MUTED, C_RAIL);
   g_canvas.setCursor(x0 + pad, fy);
-  g_canvas.printf("RayScout OS v0.7 | Nodes: %d | Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
+  g_canvas.printf("RayScout OS v0.8 | Nodes: %d | Orbic %d%%", g_st.totalObs, g_st.rhBatt >= 0 ? g_st.rhBatt : 0);
 }
 
 static void renderScreen() {
@@ -790,7 +926,7 @@ static void renderScreen() {
   int railW = hd ? 108 : 42;
   int topH  = hd ? 56  : 24;
 
-  
+  if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(40)) != pdTRUE) return;
   g_canvas.fillRect(railW, topH, W - railW, H - topH, C_BG);
   drawCairnChrome(W, H, railW, topH);
   switch (g_scr) {
@@ -801,63 +937,207 @@ static void renderScreen() {
     case SCR_RADAR:    drawRadarScreen(W, H, railW, topH); break;
     case SCR_QUICK:    drawQuickPanelScreen(W, H, railW, topH); break;
   }
+  xSemaphoreGive(g_dataMux);
   if (g_canvasReady) g_canvas.pushSprite(0, 0);
   g_dirty = false;
 }
 
+static void switchScreen(CairnScreen next) {
+  if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+    g_scr = next;
+    xSemaphoreGive(g_dataMux);
+  } else {
+    g_scr = next;
+  }
+  if (g_audioEnabled) M5.Speaker.tone(720, 28);
+  g_dirty = true;
+  g_pollNow = true;
+}
+
 static void handleTouch() {
   auto t = M5.Touch.getDetail();
-  if (!t.wasPressed()) return;
   int W = M5.Display.width(), H = M5.Display.height();
   bool hd = (W >= 800);
   int railW = hd ? 108 : 42, topH = hd ? 56 : 24, pad = hd ? 20 : 6;
+  int railHitW = railW + (hd ? 20 : 8); // generous edge hit zone
 
-  // Left CAIRN Side-Rail navigation
-  if (t.x < railW) {
-    g_scr = (CairnScreen)constrain(t.y / (H / 6), 0, 5);
-    if (g_audioEnabled) M5.Speaker.tone(720, 30);
-    pollOrbicHub();
+  // 1. Touch down: handle Side-Rail IMMEDIATELY (zero-latency 1-tap switching!)
+  if (t.wasPressed()) {
+    g_touchDown = true;
+    g_touchDragging = false;
+    g_touchHandledOnPress = false;
+    g_touchStartX = t.x;
+    g_touchStartY = t.y;
+    g_touchAccumY = t.y;
+
+    if (t.x < railHitW) {
+      g_touchHandledOnPress = true;
+      int slot = constrain((t.y - (hd ? 8 : 2)) * 6 / max(1, H - (hd ? 16 : 4)), 0, 5);
+      switchScreen((CairnScreen)slot);
+      return;
+    }
     return;
   }
-  if (g_scr == SCR_NODES) {
-    int pillH = hd ? 48 : 22;
-    if (t.y >= topH + pad && t.y <= topH + pad + pillH) {
-      g_nodeTab = (t.x < railW + (W - railW) / 2) ? 0 : 1;
-      pollOrbicHub(); return;
-    }
-    int rowH = (hd ? 76 : 34) + (hd ? 10 : 4);
-    int idx = (t.y - (topH + pad + pillH + (hd ? 14 : 6))) / rowH;
-    if (idx >= 0) {
-      if (g_nodeTab == 0 && (size_t)idx < g_trackers.size()) {
-        g_huntId = g_trackers[idx].id; g_huntName = g_trackers[idx].kind; g_scr = SCR_SPECTRUM; pollOrbicHub();
-      } else if (g_nodeTab == 1 && (size_t)idx < g_dots.size()) {
-        g_huntId = g_dots[idx].id; g_huntName = g_dots[idx].name.length() ? g_dots[idx].name : g_dots[idx].id;
-        g_scr = SCR_SPECTRUM; pollOrbicHub();
-      }
-    }
-  } else if (g_scr == SCR_ALERTS) {
-    int rowH = (hd ? 82 : 38) + (hd ? 10 : 4);
-    int idx = (t.y - (topH + pad)) / rowH;
-    if (idx >= 0 && (size_t)idx < g_alerts.size() && !g_alerts[idx].deviceId.isEmpty()) {
-      g_huntId = g_alerts[idx].deviceId; g_huntName = g_alerts[idx].title; g_scr = SCR_SPECTRUM; pollOrbicHub();
-    }
-  } else if (g_scr == SCR_QUICK) {
-    int qPad = hd ? 24 : 8, x0 = railW + qPad, w = W - x0 - qPad;
-    int ty = topH + qPad * 2, th = hd ? 140 : 54;
-    if (t.y >= ty && t.y <= ty + th) {
-      int ti = constrain((t.x - x0 - qPad) * 4 / max(1, w - qPad * 2), 0, 3);
-      if (ti == 0 || ti == 3) runSetupPortal();
-      else if (ti == 1) { g_audioEnabled = !g_audioEnabled; applyHardwarePrefs(); saveConfig(); g_dirty = true; }
-      else if (ti == 2) pollOrbicHub();
-    } else {
+
+  // 2. Continuous drag while finger is down (sliders + smooth list swipe-to-scroll!)
+  if (t.isPressed() && g_touchDown && !g_touchHandledOnPress) {
+    if (g_scr == SCR_QUICK) {
+      int qPad = hd ? 24 : 8, x0 = railW + qPad, w = W - x0 - qPad;
+      int ty = topH + qPad * 2, th = hd ? 140 : 54;
       int sx = x0 + qPad + (hd ? 110 : 42), sw = w - qPad * 2 - (hd ? 210 : 84);
       int y1 = ty + th + (hd ? 80 : 34), y2 = ty + th + (hd ? 164 : 68);
-      if (abs(t.y - y1) < (hd ? 38 : 16)) {
-        g_brightness = constrain((t.x - sx) * 100 / max(1, sw), 15, 100);
-        applyHardwarePrefs(); saveConfig(); g_dirty = true;
-      } else if (abs(t.y - y2) < (hd ? 38 : 16)) {
-        g_volume = constrain((t.x - sx) * 100 / max(1, sw), 0, 100);
-        applyHardwarePrefs(); saveConfig(); g_dirty = true;
+      if (abs(t.y - y1) < (hd ? 44 : 18)) {
+        g_touchDragging = true;
+        uint8_t nb = (uint8_t)constrain((t.x - sx) * 100 / max(1, sw), 15, 100);
+        if (nb != g_brightness) { g_brightness = nb; applyHardwarePrefs(); g_dirty = true; }
+        return;
+      } else if (abs(t.y - y2) < (hd ? 44 : 18)) {
+        g_touchDragging = true;
+        uint8_t nv = (uint8_t)constrain((t.x - sx) * 100 / max(1, sw), 0, 100);
+        if (nv != g_volume) { g_volume = nv; applyHardwarePrefs(); g_dirty = true; }
+        return;
+      }
+    }
+
+    if (g_scr == SCR_NODES || g_scr == SCR_ALERTS) {
+      int totalDy = t.y - g_touchStartY;
+      if (abs(totalDy) > (hd ? 22 : 10)) g_touchDragging = true;
+      if (g_touchDragging) {
+        int stepPx = hd ? 58 : 26;
+        int dy = t.y - g_touchAccumY;
+        if (abs(dy) >= stepPx) {
+          int deltaRows = -(dy / stepPx); // swipe finger UP -> scroll list DOWN
+          g_touchAccumY += (dy / stepPx) * stepPx;
+          if (g_scr == SCR_NODES) g_nodesScroll = max(0, g_nodesScroll + deltaRows);
+          else g_alertsScroll = max(0, g_alertsScroll + deltaRows);
+          g_dirty = true;
+        }
+      }
+    }
+    return;
+  }
+
+  // 3. Touch release: save dragged sliders OR process clean taps
+  if (t.wasReleased() && g_touchDown) {
+    bool wasDrag = g_touchDragging;
+    bool alreadyDone = g_touchHandledOnPress;
+    int tx = t.x, ty = t.y;
+    g_touchDown = false;
+    g_touchDragging = false;
+    g_touchHandledOnPress = false;
+
+    if (alreadyDone) return;
+    if (wasDrag) {
+      if (g_scr == SCR_QUICK) saveConfig();
+      return;
+    }
+
+    // Home Bento Card shortcuts (tap any card to jump straight in!)
+    if (g_scr == SCR_HOME && ty > topH + (hd ? 110 : 40)) {
+      int x0 = railW + pad, w = W - x0 - pad;
+      int col = constrain((tx - x0) * 3 / max(1, w), 0, 2);
+      int row = (ty < topH + (hd ? 110 : 40) + (H - topH - (hd ? 130 : 46)) / 2) ? 0 : 1;
+      if (row == 0 && col == 1) switchScreen(SCR_ALERTS);
+      else if (row == 0 && col == 2) switchScreen(SCR_NODES);
+      else if (row == 1 && col == 0) switchScreen(SCR_RADAR);
+      else if (row == 1 && col == 1) switchScreen(SCR_SPECTRUM);
+      else if (row == 1 && col == 2) switchScreen(SCR_QUICK);
+      return;
+    }
+
+    // Shared Scroll Footer UP / DOWN button hit-test for Nodes & Alerts
+    if (g_scr == SCR_NODES || g_scr == SCR_ALERTS) {
+      int barH = hd ? 54 : 26, by = H - barH - (hd ? 10 : 4);
+      if (ty >= by - (hd ? 8 : 2)) {
+        int x0 = railW + pad, w = W - x0 - pad;
+        int btnW = hd ? 132 : 52;
+        int dnX = x0 + w - btnW - (hd ? 8 : 4);
+        int upX = dnX - btnW - (hd ? 10 : 4);
+        int pageStep = hd ? 4 : 3;
+        if (tx >= upX - 8 && tx <= upX + btnW + 4) {
+          if (g_scr == SCR_NODES) g_nodesScroll = max(0, g_nodesScroll - pageStep);
+          else g_alertsScroll = max(0, g_alertsScroll - pageStep);
+          if (g_audioEnabled) M5.Speaker.tone(820, 20);
+          g_dirty = true;
+          return;
+        } else if (tx >= dnX - 4 && tx <= dnX + btnW + 8) {
+          if (g_scr == SCR_NODES) g_nodesScroll += pageStep;
+          else g_alertsScroll += pageStep;
+          if (g_audioEnabled) M5.Speaker.tone(640, 20);
+          g_dirty = true;
+          return;
+        }
+        return;
+      }
+    }
+
+    if (g_scr == SCR_NODES) {
+      int pillH = hd ? 52 : 24;
+      if (ty >= topH + pad - 6 && ty <= topH + pad + pillH + 6) {
+        int newTab = (tx < railW + (W - railW) / 2) ? 0 : 1;
+        if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+          g_nodeTab = newTab;
+          xSemaphoreGive(g_dataMux);
+        } else g_nodeTab = newTab;
+        g_nodesScroll = 0;
+        if (g_audioEnabled) M5.Speaker.tone(760, 22);
+        g_dirty = true;
+        g_pollNow = true;
+        return;
+      }
+      int rowH = (hd ? 76 : 34) + (hd ? 10 : 4);
+      int yTop = topH + pad + pillH + (hd ? 12 : 6);
+      int visIdx = (ty - yTop) / rowH;
+      int idx = g_nodesScroll + visIdx;
+      if (visIdx >= 0 && g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+        bool started = false;
+        if (g_nodeTab == 0 && idx >= 0 && idx < (int)g_trackers.size()) {
+          g_huntId = g_trackers[idx].id; g_huntName = g_trackers[idx].kind; g_scr = SCR_SPECTRUM; started = true;
+        } else if (g_nodeTab == 1 && idx >= 0 && idx < (int)g_dots.size()) {
+          g_huntId = g_dots[idx].id; g_huntName = g_dots[idx].name.length() ? g_dots[idx].name : g_dots[idx].id;
+          g_scr = SCR_SPECTRUM; started = true;
+        }
+        xSemaphoreGive(g_dataMux);
+        if (started) {
+          if (g_audioEnabled) M5.Speaker.tone(880, 35);
+          g_dirty = true;
+          g_pollNow = true;
+        }
+      }
+    } else if (g_scr == SCR_ALERTS) {
+      int rowH = (hd ? 82 : 38) + (hd ? 10 : 4);
+      int visIdx = (ty - (topH + pad)) / rowH;
+      int idx = g_alertsScroll + visIdx;
+      if (visIdx >= 0 && g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+        bool started = false;
+        if (idx >= 0 && idx < (int)g_alerts.size() && !g_alerts[idx].deviceId.isEmpty()) {
+          g_huntId = g_alerts[idx].deviceId; g_huntName = g_alerts[idx].title; g_scr = SCR_SPECTRUM; started = true;
+        }
+        xSemaphoreGive(g_dataMux);
+        if (started) {
+          if (g_audioEnabled) M5.Speaker.tone(880, 35);
+          g_dirty = true;
+          g_pollNow = true;
+        }
+      }
+    } else if (g_scr == SCR_QUICK) {
+      int qPad = hd ? 24 : 8, x0 = railW + qPad, w = W - x0 - qPad;
+      int tyRow = topH + qPad * 2, th = hd ? 140 : 54;
+      if (ty >= tyRow && ty <= tyRow + th) {
+        int ti = constrain((tx - x0 - qPad) * 4 / max(1, w - qPad * 2), 0, 3);
+        if (ti == 0 || ti == 3) { g_inSetup = true; runSetupPortal(); g_inSetup = false; }
+        else if (ti == 1) { g_audioEnabled = !g_audioEnabled; applyHardwarePrefs(); saveConfig(); g_dirty = true; }
+        else if (ti == 2) { if (g_audioEnabled) M5.Speaker.tone(820, 25); g_pollNow = true; }
+      } else {
+        int sx = x0 + qPad + (hd ? 110 : 42), sw = w - qPad * 2 - (hd ? 210 : 84);
+        int y1 = tyRow + th + (hd ? 80 : 34), y2 = tyRow + th + (hd ? 164 : 68);
+        if (abs(ty - y1) < (hd ? 44 : 18)) {
+          g_brightness = constrain((tx - sx) * 100 / max(1, sw), 15, 100);
+          applyHardwarePrefs(); saveConfig(); g_dirty = true;
+        } else if (abs(ty - y2) < (hd ? 44 : 18)) {
+          g_volume = constrain((tx - sx) * 100 / max(1, sw), 0, 100);
+          applyHardwarePrefs(); saveConfig(); g_dirty = true;
+        }
       }
     }
   }
@@ -867,6 +1147,7 @@ void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
   M5.Display.setRotation(1);
+  g_dataMux = xSemaphoreCreateMutex();
   g_canvas.setPsram(true);
   g_canvas.setColorDepth(16);
   g_canvasReady = (g_canvas.createSprite(M5.Display.width(), M5.Display.height()) != nullptr);
@@ -894,37 +1175,42 @@ void setup() {
   M5.Display.setFont(pickFont(hd, &fonts::DejaVu40, &fonts::Font4));
   M5.Display.setTextColor(C_TEXT, C_BG); M5.Display.drawString("RAYSCOUT", W / 2, H / 2 + (hd ? 56 : 24));
   M5.Display.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font0));
-  M5.Display.setTextColor(C_TEAL, C_BG); M5.Display.drawString("RF SENTINEL v0.7  //  " + g_ssid, W / 2, H / 2 + (hd ? 106 : 46));
+  M5.Display.setTextColor(C_TEAL, C_BG); M5.Display.drawString("RF SENTINEL v0.8  //  " + g_ssid, W / 2, H / 2 + (hd ? 106 : 46));
   M5.Display.setTextDatum(TL_DATUM);
 
   delay(800);
   M5.update();
   if (M5.Touch.getCount() > 0 || g_ssid == "Orbic-Speed-4G") {
+    g_inSetup = true;
     runSetupPortal();
+    g_inSetup = false;
   }
 
   WiFi.mode(WIFI_STA);
   WiFi.begin(g_ssid.c_str(), g_pass.c_str());
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 12000) delay(200);
-  if (WiFi.status() != WL_CONNECTED) runSetupPortal();
+  if (WiFi.status() != WL_CONNECTED) { g_inSetup = true; runSetupPortal(); g_inSetup = false; }
   if (g_audioEnabled) M5.Speaker.tone(920, 80);
-  pollOrbicHub();
+
+  // Launch dedicated background HTTP poller on Core 0 so Core 1 UI/Touch runs lag-free at 60 Hz!
+  g_pollNow = true;
+  xTaskCreatePinnedToCore(hubPollTask, "rs_poll", 12288, nullptr, 1, nullptr, 0);
+  renderScreen();
 }
 
 void loop() {
   M5.update();
   handleTouch();
 
-  uint32_t now = millis();
-  uint32_t interval = (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty()) ? HUD_GEIGER_POLL_MS : HUD_POLL_MS;
-  if ((now - g_lastPoll) >= interval) {
-    g_lastPoll = now;
-    pollOrbicHub();
+  if (g_pendingHighBeep) {
+    g_pendingHighBeep = false;
+    if (g_audioEnabled) M5.Speaker.tone(1100, 180);
   }
 
   // Native 1W Speaker Geiger tick loop while hunting on Spectrum screen
   if (g_scr == SCR_SPECTRUM && !g_huntId.isEmpty() && g_audioEnabled) {
+    uint32_t now = millis();
     int clamped = constrain(g_huntRssi, -95, -35);
     float norm = (float)(clamped + 95) / 60.0f;
     uint32_t tickDelay = (uint32_t)(1100.0f - norm * 960.0f);
@@ -935,5 +1221,5 @@ void loop() {
   }
 
   if (g_dirty) renderScreen();
-  delay(20);
+  delay(12);
 }
