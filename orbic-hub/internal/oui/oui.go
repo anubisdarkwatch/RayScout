@@ -247,10 +247,6 @@ var builtinOUIs = map[string]string{
 	"E4:5F:01": "Raspberry Pi",
 	"D8:3A:DD": "Raspberry Pi",
 	"2C:CF:67": "Raspberry Pi",
-	"00:25:DF": "Axon/Taser",
-	"00:40:8C": "Axis Camera",
-	"AC:CC:8E": "Axis Camera",
-	"B8:A4:4F": "Axis Camera",
 	"44:19:B6": "Hikvision",
 	"C0:56:E3": "Hikvision",
 	"28:57:BE": "Hikvision",
@@ -361,6 +357,16 @@ var builtinOUIs = map[string]string{
 	"20:39:56": "Starlink/SpaceX",
 	"74:24:9F": "Starlink/SpaceX",
 
-	// ALPR / Fixed Surveillance Infrastructure
+	// ALPR / Fixed & Mobile Public-Safety Surveillance Infrastructure
 	"B4:1E:52": "Flock Safety",
+	"00:25:DF": "Axon Enterprise",
+	"00:1D:96": "WatchGuard Video",
+	"E0:A7:00": "Verkada",
+	"70:1A:D5": "Avigilon/Motorola",
+	"00:1C:CE": "Motorola Solutions",
+	"00:23:68": "Motorola Solutions",
+	"00:40:8C": "Axis Communications",
+	"AC:CC:8E": "Axis Communications",
+	"B8:A4:4F": "Axis Communications",
+	"E8:27:25": "Axis Communications",
 }

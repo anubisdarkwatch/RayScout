@@ -341,7 +341,7 @@
       <span><i class="swatch" style="background:#7dd3fc"></i>Wi-Fi APs</span>
       <span><i class="swatch" style="background:#c084fc"></i>BLE Devices</span>
       <span><i class="swatch" style="background:#fb923c"></i>OpenDroneID Drone / Pilot</span>
-      <span><i class="swatch" style="background:#f43f5e;border:1px solid #fde047"></i>ALPR / Flock Camera</span>
+      <span><i class="swatch" style="background:#f43f5e;border:1px solid #fde047"></i>ALPR / Axon / Surveillance</span>
       <span><i class="swatch" style="background:#ef4444"></i>Alerts</span>
     </div>
   </div>
@@ -716,7 +716,10 @@ function renderObsTable() {
     const gpsTxt = (o.gps && o.gps.valid) ? `${o.gps.lat.toFixed(4)}, ${o.gps.lon.toFixed(4)}` : '--';
     let chips = '';
     if (o.tracker_tag) chips += `<span class="tag-chip rid">${esc(o.tracker_tag)}</span>`;
-    if (o.vendor === 'Flock Safety' || /flock-|fs ext battery|pigvision/i.test(o.name || '') || o.mfg_id === '0x09C8') chips += `<span class="tag-chip alpr">ALPR / FLOCK</span>`;
+    const isAxonObs = (o.vendor === 'Axon Enterprise') || o.mfg_id === '0x034D' || /axon-|axon body|axon fleet|axon signal|taser/i.test(o.name || '');
+    const isAlprObs = (o.vendor === 'Flock Safety' || o.vendor === 'WatchGuard Video' || o.vendor === 'Verkada') || /flock-|fs ext battery|pigvision|watchguard|vigilant-lpr|elsag|autovu|platehunter/i.test(o.name || '') || o.mfg_id === '0x09C8';
+    if (isAxonObs) chips += `<span class="tag-chip alpr">AXON</span>`;
+    else if (isAlprObs) chips += `<span class="tag-chip alpr">ALPR / SURV</span>`;
     if (o.remote_id && o.remote_id.basic_id) chips += `<span class="tag-chip rid">UAS:${esc(o.remote_id.basic_id)}</span>`;
     else if (o.vendor_ies && o.vendor_ies.length) chips += `<span class="tag-chip">IE:${esc(o.vendor_ies.join(','))}</span>`;
     return `<tr onclick="openInspector(${i})">
@@ -958,7 +961,9 @@ function drawRSSIRadar(ctx, W, H, obsList) {
     else if (o.type === 'LORA') { col = '#a5b4fc'; rad = 5.5; }
     else if (o.type === 'WIFI_PROBE') { col = '#fcd34d'; rad = 3; }
     if (o.remote_id || (o.vendor_ies && o.vendor_ies.includes('FA:0B:BC'))) { col = '#fb923c'; rad = 6; }
-    const isAlpr = (o.vendor === 'Flock Safety') || /flock-|fs ext battery|pigvision/i.test(o.name || '') || o.mfg_id === '0x09C8';
+    const isAlpr = (o.vendor === 'Flock Safety' || o.vendor === 'Axon Enterprise' || o.vendor === 'WatchGuard Video' || o.vendor === 'Verkada')
+      || /flock-|fs ext battery|pigvision|axon-|axon body|axon fleet|axon signal|taser|watchguard|vigilant-lpr|elsag|autovu/i.test(o.name || '')
+      || o.mfg_id === '0x09C8' || o.mfg_id === '0x034D';
     if (isAlpr) { col = '#f43f5e'; rad = 6.5; }
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
     if (isAlpr) { ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x, y, rad + 3, 0, Math.PI * 2); ctx.stroke(); }

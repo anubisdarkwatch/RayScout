@@ -1,5 +1,5 @@
 {
-  "version": "1.2",
+  "version": "1.3",
   "description": "Modular passive RF signature rules for RayScout (editable live in Web UI)",
   "rules": [
     {
@@ -88,6 +88,71 @@
         "00003500-0000-1000-8000-00805F9B34FB"
       ],
       "description": "Flock Safety Raven acoustic/gunshot detection sensor BLE GATT service UUID (0x3100-0x3500)."
+    },
+    {
+      "id": "axon-body-signal",
+      "name": "Axon Camera / Axon Signal Trigger",
+      "category": "alpr",
+      "severity": "warn",
+      "radio_types": ["BLE", "WIFI", "WIFI_PROBE"],
+      "ouis": ["00:25:DF"],
+      "mfg_ids": ["0x034D"],
+      "service_uuids": [
+        "0xFC81",
+        "0xFE6B",
+        "0xFE6C",
+        "0000FC81-0000-1000-8000-00805F9B34FB",
+        "0000FE6B-0000-1000-8000-00805F9B34FB",
+        "0000FE6C-0000-1000-8000-00805F9B34FB"
+      ],
+      "name_substrings": ["AXON-", "Axon Body", "Axon Fleet", "Axon Signal", "TASER"],
+      "description": "Axon Enterprise body-worn camera, Axon Fleet in-car system, TASER, or Axon Signal BLE trigger (OUI 00:25:DF, mfg 0x034D, UUID 0xFC81/0xFE6B/0xFE6C)."
+    },
+    {
+      "id": "watchguard-video",
+      "name": "WatchGuard Video (In-Car / Body Cam)",
+      "category": "alpr",
+      "severity": "warn",
+      "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
+      "ouis": ["00:1D:96"],
+      "name_substrings": ["WatchGuard", "WG-4RE", "WG-V300"],
+      "description": "Motorola WatchGuard Video in-car camera, V300 body-worn camera, or mobile transfer hub (OUI 00:1D:96)."
+    },
+    {
+      "id": "alpr-vigilant-elsag-autovu",
+      "name": "ALPR Camera (Vigilant / ELSAG / AutoVu / Rekor)",
+      "category": "alpr",
+      "severity": "warn",
+      "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
+      "name_substrings": ["Vigilant-LPR", "VigilantLPR", "ELSAG", "AutoVu", "PlateHunter", "Rekor-"],
+      "description": "Known non-Flock ALPR system SSID or BLE broadcast (Motorola Vigilant, Leonardo ELSAG, Genetec AutoVu, Rekor)."
+    },
+    {
+      "id": "verkada-surveillance",
+      "name": "Verkada Cloud Security / ALPR Camera",
+      "category": "alpr",
+      "severity": "warn",
+      "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
+      "ouis": ["E0:A7:00"],
+      "description": "Verkada cloud-managed security camera, ALPR unit, or environmental sensor (OUI E0:A7:00)."
+    },
+    {
+      "id": "motorola-avigilon-axis-cams",
+      "name": "Motorola / Avigilon / Axis Camera Infrastructure",
+      "category": "alpr",
+      "severity": "info",
+      "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
+      "ouis": ["70:1A:D5", "00:1C:CE", "00:23:68", "00:40:8C", "AC:CC:8E", "B8:A4:4F", "E8:27:25"],
+      "description": "Info-level sighting of Avigilon, Motorola Solutions, or Axis Communications hardware (commonly used in Genetec AutoVu ALPR & pole cameras)."
+    },
+    {
+      "id": "mobile-fleet-router",
+      "name": "Mobile Fleet / Cruiser Cellular Router",
+      "category": "surveillance",
+      "severity": "info",
+      "radio_types": ["WIFI", "WIFI_PROBE"],
+      "ouis": ["00:30:44", "00:14:3E", "00:A0:96", "10:56:11", "00:1A:DD"],
+      "description": "Info-level sighting of Cradlepoint, Sierra Wireless, or Peplink mobile router (commonly deployed in patrol cruisers, ALPR vans, and emergency/fleet vehicles)."
     },
     {
       "id": "flock-oem-oui-hint",

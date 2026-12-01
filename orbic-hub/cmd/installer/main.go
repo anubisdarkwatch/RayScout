@@ -361,21 +361,11 @@ func installRayScout(adbPath string, persistent bool) error {
 
 	if persistent {
 		fmt.Println("[4/5] Installing auto-start boot service (preserving Rayhunter)...")
-		if out, err := runRootShell(adbPath, rootMode, "mount -o remount,rw /"); err != nil {
-			return fmt.Errorf("remount rw failed: %v (%s)", err, out)
+		if err := installBootHook(adbPath, rootMode, tmpDir); err != nil {
+			return fmt.Errorf("auto-start setup failed: %w", err)
 		}
-		if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "rayscout_daemon"), "/etc/init.d/rayscout_daemon"); err != nil {
-			_, _ = runRootShell(adbPath, rootMode, "mount -o remount,ro /")
-			return fmt.Errorf("push init script failed: %w", err)
-		}
-		_, err := runRootShell(adbPath, rootMode, "chmod 755 /etc/init.d/rayscout_daemon && ln -sf /etc/init.d/rayscout_daemon /etc/rc5.d/S99rayscout")
-		_, _ = runRootShell(adbPath, rootMode, "mount -o remount,ro /")
-		if err != nil {
-			return fmt.Errorf("enable boot symlink failed: %w", err)
-		}
-
 		fmt.Println("[5/5] Starting RayScout service...")
-		if out, err := runRootShell(adbPath, rootMode, "/etc/init.d/rayscout_daemon start"); err != nil {
+		if out, err := runRootShell(adbPath, rootMode, "/data/rayscout/rayscout_daemon start"); err != nil {
 			return fmt.Errorf("start failed: %v (%s)", err, out)
 		}
 	} else {
@@ -394,13 +384,64 @@ func installRayScout(adbPath string, persistent bool) error {
 	return nil
 }
 
+// installBootHook wires RayScout into /etc/init.d/misc-daemon (matching EFF Rayhunter's
+// own boot mechanism on Orbic RC400L, where /etc/init.d is owned by uid 1000 while
+// misc-daemon is owned by root:root). Falls back to /etc/rc5.d/S99rayscout on other devices.
+func installBootHook(adbPath, rootMode, tmpDir string) error {
+	if _, err := runRootShell(adbPath, rootMode, "test -f /etc/init.d/misc-daemon"); err == nil {
+		if _, err := runRootShell(adbPath, rootMode, "grep -q rayscout_daemon /etc/init.d/misc-daemon"); err == nil {
+			fmt.Println("      Auto-start hook already present in /etc/init.d/misc-daemon.")
+			return nil
+		}
+		orig, err := runADB(adbPath, "shell", "cat /etc/init.d/misc-daemon")
+		if err != nil {
+			return fmt.Errorf("reading misc-daemon: %w", err)
+		}
+		orig = strings.ReplaceAll(orig, "\r\n", "\n")
+		startMarker := `        echo -n "Completed starting miscellaneous daemons"`
+		stopMarker := `        echo -n "Stopping miscellaneous daemons: "`
+		if strings.Contains(orig, startMarker) {
+			patched := strings.Replace(orig, startMarker,
+				"        if [ -x /data/rayscout/rayscout_daemon ]\n        then\n           /data/rayscout/rayscout_daemon start || true\n        fi\n\n"+startMarker, 1)
+			if strings.Contains(patched, stopMarker) {
+				patched = strings.Replace(patched, stopMarker,
+					stopMarker+"\n\n        if [ -x /data/rayscout/rayscout_daemon ]\n        then\n           /data/rayscout/rayscout_daemon stop || true\n        fi", 1)
+			}
+			localPatched := filepath.Join(tmpDir, "misc-daemon-patched")
+			if err := os.WriteFile(localPatched, []byte(patched), 0o644); err != nil {
+				return err
+			}
+			if out, err := runADB(adbPath, "push", localPatched, "/tmp/rayscout_misc_new"); err != nil {
+				return fmt.Errorf("stage misc-daemon failed: %v (%s)", err, out)
+			}
+			cmd := "test -f /data/rayscout/misc-daemon.bak || cp -f /etc/init.d/misc-daemon /data/rayscout/misc-daemon.bak; sh -n /tmp/rayscout_misc_new && cat /tmp/rayscout_misc_new > /etc/init.d/misc-daemon && sync && rm -f /tmp/rayscout_misc_new"
+			if out, err := runRootShell(adbPath, rootMode, cmd); err != nil {
+				return fmt.Errorf("patching misc-daemon failed: %v (%s)", err, out)
+			}
+			fmt.Println("      Hooked auto-start into /etc/init.d/misc-daemon (backup saved to /data/rayscout/misc-daemon.bak).")
+			return nil
+		}
+	}
+
+	// Fallback for devices with writable /etc/init.d
+	_, _ = runRootShell(adbPath, rootMode, "mount -o remount,rw / 2>/dev/null || true")
+	if err := pushAsRoot(adbPath, rootMode, filepath.Join(tmpDir, "rayscout_daemon"), "/etc/init.d/rayscout_daemon"); err != nil {
+		return fmt.Errorf("push init script failed: %w", err)
+	}
+	if _, err := runRootShell(adbPath, rootMode, "chmod 755 /etc/init.d/rayscout_daemon && ln -sf ../init.d/rayscout_daemon /etc/rc5.d/S99rayscout && sync"); err != nil {
+		return fmt.Errorf("enable boot symlink failed: %w", err)
+	}
+	return nil
+}
+
 func uninstallRayScout(adbPath string) error {
 	rootMode := detectRootMode(adbPath)
 	fmt.Println("\n[1/3] Stopping RayScout...")
-	_, _ = runRootShell(adbPath, rootMode, "/etc/init.d/rayscout_daemon stop 2>/dev/null || killall rayscout 2>/dev/null || true")
+	_, _ = runRootShell(adbPath, rootMode, "/data/rayscout/rayscout_daemon stop 2>/dev/null || /etc/init.d/rayscout_daemon stop 2>/dev/null || killall rayscout 2>/dev/null || true")
 
 	fmt.Println("[2/3] Removing boot service...")
-	_, _ = runRootShell(adbPath, rootMode, "mount -o remount,rw / && rm -f /etc/rc5.d/S99rayscout /etc/init.d/rayscout_daemon && mount -o remount,ro /")
+	_, _ = runRootShell(adbPath, rootMode, "if [ -f /data/rayscout/misc-daemon.bak ]; then cat /data/rayscout/misc-daemon.bak > /etc/init.d/misc-daemon && sync; fi")
+	_, _ = runRootShell(adbPath, rootMode, "rm -f /etc/rc5.d/S99rayscout /etc/init.d/rayscout_daemon 2>/dev/null || true")
 
 	fmt.Println("[3/3] Removing /data/rayscout...")
 	_, err := runRootShell(adbPath, rootMode, "rm -rf /data/rayscout")

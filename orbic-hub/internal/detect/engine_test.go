@@ -318,8 +318,34 @@ func TestFlockALPRAndRavenDetection(t *testing.T) {
 		Type: model.RadioWiFi, ID: "AA:11:22:33:44:55", Name: "PenguinCoffeeGuest",
 		RSSI: -65, FirstSeen: now, LastSeen: now,
 	}, nil)
+	// 6. Axon Signal BLE trigger (mfg ID 0x034D + GATT 0xFC81 + OUI 00:25:DF)
+	eng.Ingest(model.Observation{
+		Type: model.RadioBLE, ID: "00:25:DF:AA:11:22", ManufacturerID: "0x034D",
+		ServiceUUIDs: []string{"0xFC81"}, RSSI: -55, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 7. WatchGuard Video & Verkada camera OUIs
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "00:1D:96:11:22:33", Name: "WG-V300-88",
+		RSSI: -66, FirstSeen: now, LastSeen: now,
+	}, nil)
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "E0:A7:00:55:66:77", Name: "Verkada-Cam",
+		RSSI: -69, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 8. Axis Communications (info level)
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "B8:A4:4F:11:22:33", Name: "Axis-Pole",
+		RSSI: -72, FirstSeen: now, LastSeen: now,
+	}, nil)
 
-	var sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, sawFalsePos bool
+	if v := oui.Lookup("00:25:DF:AA:11:22"); v != "Axon Enterprise" {
+		t.Fatalf("expected Axon Enterprise OUI vendor, got %q", v)
+	}
+	if v := oui.Lookup("E0:A7:00:55:66:77"); v != "Verkada" {
+		t.Fatalf("expected Verkada OUI vendor, got %q", v)
+	}
+
+	var sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, sawFalsePos, sawAxon, sawWG, sawVerkada, sawAxis bool
 	for _, a := range eng.Alerts() {
 		switch {
 		case a.DeviceID == "AA:BB:CC:11:22:01" && a.Category == "alpr" && a.Severity == model.SeverityHigh:
@@ -330,13 +356,21 @@ func TestFlockALPRAndRavenDetection(t *testing.T) {
 			sawRaven = true
 		case a.DeviceID == "58:8E:81:AA:BB:CC" && a.Category == "alpr" && a.Severity == model.SeverityInfo:
 			sawOEMInfo = true
+		case a.DeviceID == "00:25:DF:AA:11:22" && a.Category == "alpr" && a.Severity == model.SeverityWarn:
+			sawAxon = true
+		case a.DeviceID == "00:1D:96:11:22:33" && a.Category == "alpr" && a.Severity == model.SeverityWarn:
+			sawWG = true
+		case a.DeviceID == "E0:A7:00:55:66:77" && a.Category == "alpr" && a.Severity == model.SeverityWarn:
+			sawVerkada = true
+		case a.DeviceID == "B8:A4:4F:11:22:33" && a.Category == "alpr" && a.Severity == model.SeverityInfo:
+			sawAxis = true
 		case a.DeviceID == "AA:11:22:33:44:55":
 			sawFalsePos = true
 		}
 	}
-	if !sawFlockWiFi || !sawFlockBLE || !sawRaven || !sawOEMInfo {
-		t.Fatalf("missing expected ALPR/Raven alerts: wifi=%v ble=%v raven=%v oem=%v alerts=%+v",
-			sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, eng.Alerts())
+	if !sawFlockWiFi || !sawFlockBLE || !sawRaven || !sawOEMInfo || !sawAxon || !sawWG || !sawVerkada || !sawAxis {
+		t.Fatalf("missing expected ALPR/Axon/Raven alerts: wifi=%v ble=%v raven=%v oem=%v axon=%v wg=%v verkada=%v axis=%v alerts=%+v",
+			sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, sawAxon, sawWG, sawVerkada, sawAxis, eng.Alerts())
 	}
 	if sawFalsePos {
 		t.Fatalf("unexpected false-positive alert for PenguinCoffeeGuest: %+v", eng.Alerts())
