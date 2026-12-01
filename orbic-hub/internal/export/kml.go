@@ -27,6 +27,7 @@ func BuildKML(sessionName string, track []model.GPSFix, obs []model.Observation,
   <Style id="blePin"><IconStyle><color>fffc84c0</color><scale>0.7</scale></IconStyle></Style>
   <Style id="cellPin"><IconStyle><color>ff5ec522</color><scale>1.0</scale></IconStyle></Style>
   <Style id="dronePin"><IconStyle><color>ff3c92fb</color><scale>1.1</scale></IconStyle><LineStyle><color>ff3c92fb</color><width>2</width></LineStyle></Style>
+  <Style id="alprPin"><IconStyle><color>ff5e3ff4</color><scale>1.25</scale></IconStyle></Style>
   <Style id="alertPin"><IconStyle><color>ff4444ef</color><scale>1.1</scale></IconStyle></Style>
 `)
 
@@ -71,15 +72,26 @@ func BuildKML(sessionName string, track []model.GPSFix, obs []model.Observation,
 		b.WriteString("  </Folder>\n")
 	}
 
-	// Folder 3: Alerts
-	var alertBuf bytes.Buffer
+	// Folder 3: ALPR / Surveillance Cameras & Alerts
+	var alprBuf, alertBuf bytes.Buffer
 	for _, a := range alerts {
 		if a.GPS == nil || !a.GPS.Valid {
+			continue
+		}
+		if a.Category == "alpr" {
+			fmt.Fprintf(&alprBuf,
+				"    <Placemark><name>[ALPR %s] %s</name><description>%s</description><styleUrl>#alprPin</styleUrl><Point><coordinates>%.7f,%.7f,%.1f</coordinates></Point></Placemark>\n",
+				xmlEsc(strings.ToUpper(string(a.Severity))), xmlEsc(a.Title), xmlEsc(a.Detail), a.GPS.Longitude, a.GPS.Latitude, a.GPS.Altitude)
 			continue
 		}
 		fmt.Fprintf(&alertBuf,
 			"    <Placemark><name>[%s] %s</name><description>%s</description><styleUrl>#alertPin</styleUrl><Point><coordinates>%.7f,%.7f,%.1f</coordinates></Point></Placemark>\n",
 			xmlEsc(strings.ToUpper(string(a.Severity))), xmlEsc(a.Title), xmlEsc(a.Detail), a.GPS.Longitude, a.GPS.Latitude, a.GPS.Altitude)
+	}
+	if alprBuf.Len() > 0 {
+		b.WriteString("  <Folder><name>ALPR / Surveillance Cameras</name>\n")
+		b.Write(alprBuf.Bytes())
+		b.WriteString("  </Folder>\n")
 	}
 	if alertBuf.Len() > 0 {
 		b.WriteString("  <Folder><name>Alerts</name>\n")

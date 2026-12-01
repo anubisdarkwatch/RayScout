@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v0.5 // Orbic RC400L RF &amp; Wardriving Hub</title>
+<title>RayScout v0.8 // Orbic RC400L RF &amp; Wardriving Hub</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -96,6 +96,7 @@
   .badge.steady { background: #1e293b; color: #94a3b8; }
   .tag-chip { font-size: 0.7rem; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #93c5fd; margin-left: 4px; display: inline-block; }
   .tag-chip.rid { background: #7c2d12; color: #fdba74; }
+  .tag-chip.alpr { background: #881337; color: #fda4af; border: 1px solid #f43f5e; font-weight: 700; }
   .alert-item { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
   .alert-item.warn { border-left-color: var(--warn); }
   .alert-item.high { border-left-color: var(--high); }
@@ -340,6 +341,7 @@
       <span><i class="swatch" style="background:#7dd3fc"></i>Wi-Fi APs</span>
       <span><i class="swatch" style="background:#c084fc"></i>BLE Devices</span>
       <span><i class="swatch" style="background:#fb923c"></i>OpenDroneID Drone / Pilot</span>
+      <span><i class="swatch" style="background:#f43f5e;border:1px solid #fde047"></i>ALPR / Flock Camera</span>
       <span><i class="swatch" style="background:#ef4444"></i>Alerts</span>
     </div>
   </div>
@@ -714,6 +716,7 @@ function renderObsTable() {
     const gpsTxt = (o.gps && o.gps.valid) ? `${o.gps.lat.toFixed(4)}, ${o.gps.lon.toFixed(4)}` : '--';
     let chips = '';
     if (o.tracker_tag) chips += `<span class="tag-chip rid">${esc(o.tracker_tag)}</span>`;
+    if (o.vendor === 'Flock Safety' || /flock-|fs ext battery|pigvision/i.test(o.name || '') || o.mfg_id === '0x09C8') chips += `<span class="tag-chip alpr">ALPR / FLOCK</span>`;
     if (o.remote_id && o.remote_id.basic_id) chips += `<span class="tag-chip rid">UAS:${esc(o.remote_id.basic_id)}</span>`;
     else if (o.vendor_ies && o.vendor_ies.length) chips += `<span class="tag-chip">IE:${esc(o.vendor_ies.join(','))}</span>`;
     return `<tr onclick="openInspector(${i})">
@@ -955,7 +958,10 @@ function drawRSSIRadar(ctx, W, H, obsList) {
     else if (o.type === 'LORA') { col = '#a5b4fc'; rad = 5.5; }
     else if (o.type === 'WIFI_PROBE') { col = '#fcd34d'; rad = 3; }
     if (o.remote_id || (o.vendor_ies && o.vendor_ies.includes('FA:0B:BC'))) { col = '#fb923c'; rad = 6; }
+    const isAlpr = (o.vendor === 'Flock Safety') || /flock-|fs ext battery|pigvision/i.test(o.name || '') || o.mfg_id === '0x09C8';
+    if (isAlpr) { col = '#f43f5e'; rad = 6.5; }
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill();
+    if (isAlpr) { ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x, y, rad + 3, 0, Math.PI * 2); ctx.stroke(); }
     if (labeled < 10) {
       const lbl = (o.name && o.name !== '<hidden>') ? o.name : (o.vendor || o.id.slice(-8));
       ctx.fillStyle = '#cbd5e1'; ctx.font = '10px monospace'; ctx.textAlign = x >= cx ? 'left' : 'right';
@@ -1060,7 +1066,17 @@ function drawStreetMap(ctx, W, H, d) {
       ctx.fillStyle = '#fed7aa'; ctx.font = '11px monospace'; ctx.fillText('PILOT', ox + 8, oy + 4);
     }
   });
-  (d.alerts || []).forEach(a => { const [x, y] = proj(a.gps.lat, a.gps.lon); ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke(); });
+  (d.alerts || []).forEach(a => {
+    const [x, y] = proj(a.gps.lat, a.gps.lon);
+    if (a.category === 'alpr') {
+      ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x, y - 8); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 8); ctx.lineTo(x - 8, y); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fda4af'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'left'; ctx.fillText('ALPR', x + 10, y + 3);
+      return;
+    }
+    ctx.strokeStyle = a.severity === 'high' ? '#ef4444' : '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+  });
   if (d.gps && d.gps.valid) { const [cx, cy] = proj(d.gps.lat, d.gps.lon); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill(); }
   document.getElementById('mapStats').textContent = `${tilesLoaded > 0 ? 'Dark Street Tiles' : 'Offline Grid'} (${cLat.toFixed(4)}, ${cLon.toFixed(4)}) • Route: ${(d.track||[]).length} • Nodes: ${(d.nodes||[]).length}`;
 }
@@ -1088,7 +1104,7 @@ async function refreshAlerts() {
     box.innerHTML = list.map(a => `
       <div class="alert-item ${a.severity} ${a.acked ? 'acked' : ''}">
         <div>
-          <div><strong>[${a.severity.toUpperCase()}] ${esc(a.title)}</strong> <span style="color:var(--muted);font-size:0.75rem">${new Date(a.timestamp).toLocaleTimeString()}</span></div>
+          <div><strong>[${a.severity.toUpperCase()}] ${esc(a.title)}</strong>${a.category === 'alpr' ? '<span class="tag-chip alpr">ALPR / SURVEILLANCE</span>' : ''} <span style="color:var(--muted);font-size:0.75rem">${new Date(a.timestamp).toLocaleTimeString()}</span></div>
           <div style="font-size:0.82rem;margin-top:3px">${esc(a.detail)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
@@ -1408,7 +1424,7 @@ let splashDismissed = false;
 function dismissSplash() { if (splashDismissed) return; splashDismissed = true; const el = document.getElementById('splashScreen'); if (el) el.classList.add('hide'); }
 (function runSplashSequence() {
   const prog = document.getElementById('splashProg'), log = document.getElementById('splashLog');
-  [[25,'[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],[55,'[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],[82,'[OK] STARTING MULTI-XIAO MESH, ATAK & GEIGER ENGINE...'],[100,'[READY] RAYSCOUT v0.5 ONLINE']].forEach(([pct, msg], idx) => {
+  [[25,'[OK] LINKING ORBIC 2.4/5 GHz WI-FI & MODEM...'],[55,'[OK] SYNCING EFF RAYHUNTER BASEBAND SENTINEL...'],[82,'[OK] STARTING MULTI-XIAO MESH, FLOCK/ALPR, ATAK & GEIGER ENGINE...'],[100,'[READY] RAYSCOUT v0.8 ONLINE']].forEach(([pct, msg], idx) => {
     setTimeout(() => { if (prog) prog.style.width = pct + '%'; if (log) log.textContent = msg; }, idx * 350);
   });
   setTimeout(dismissSplash, 1700);

@@ -295,8 +295,16 @@ static void addOrUpdateObs(const SensorObs &item) {
     if (ex.type == item.type && ex.id == item.id) {
       if (item.rssi > ex.rssi) ex.rssi = item.rssi;
       if (ex.name.isEmpty() && !item.name.isEmpty()) ex.name = item.name;
+      if (ex.mfgId.isEmpty() && !item.mfgId.isEmpty()) ex.mfgId = item.mfgId;
       if (ex.trackerTag.isEmpty() && !item.trackerTag.isEmpty()) ex.trackerTag = item.trackerTag;
       if (ex.ridHex.isEmpty() && !item.ridHex.isEmpty()) ex.ridHex = item.ridHex;
+      for (const auto &u : item.serviceUuids) {
+        bool exists = false;
+        for (const auto &eu : ex.serviceUuids) {
+          if (eu.equalsIgnoreCase(u)) { exists = true; break; }
+        }
+        if (!exists && ex.serviceUuids.size() < 8) ex.serviceUuids.push_back(u);
+      }
       return;
     }
   }

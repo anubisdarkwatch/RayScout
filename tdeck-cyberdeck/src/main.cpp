@@ -417,6 +417,9 @@ static void runQuickBLEScan() {
     if (dev.haveServiceData()) {
       for (int s = 0; s < dev.getServiceDataCount(); s++) {
         String u = String(dev.getServiceDataUUID(s).toString().c_str()); u.toUpperCase();
+        bool dup = false;
+        for (const auto &eu : o.serviceUuids) { if (eu == u) { dup = true; break; } }
+        if (!dup && o.serviceUuids.size() < 8) o.serviceUuids.push_back(u);
         if (u.indexOf("FFFA") >= 0) {
           std::string raw = dev.getServiceData(s);
           String hex;

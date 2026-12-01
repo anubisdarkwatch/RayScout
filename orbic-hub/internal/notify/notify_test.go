@@ -32,4 +32,18 @@ func TestBuildAlertCoT(t *testing.T) {
 			t.Fatalf("CoT XML missing %q:\n%s", want, xmlStr)
 		}
 	}
+
+	alpr := model.Alert{
+		ID:        "alpr-1",
+		Timestamp: time.Now().UTC(),
+		Severity:  model.SeverityHigh,
+		Category:  "alpr",
+		Title:     "Flock Safety ALPR Camera (Wi-Fi)",
+		Detail:    "Matched Flock-84C21A",
+		GPS:       gps,
+	}
+	alprXML := string(BuildAlertCoT(alpr, "RayScout-Orbic"))
+	if !strings.Contains(alprXML, `type="a-s-G-E-S"`) {
+		t.Fatalf("expected ALPR CoT sensor type a-s-G-E-S, got:\n%s", alprXML)
+	}
 }

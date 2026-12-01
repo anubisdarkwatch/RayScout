@@ -279,3 +279,66 @@ func TestV05PineappleAnalyticsAndGeigerHunt(t *testing.T) {
 		t.Fatalf("expected 5 RSSI history points trending closer, got ok=%v hunt=%+v", ok, hunt)
 	}
 }
+
+func TestFlockALPRAndRavenDetection(t *testing.T) {
+	cfg := config.Default()
+	cfg.RulesPath = "../../../rules.json"
+	cfg.CellBaselinePath = ""
+	eng := NewEngine(cfg, nil)
+	if len(eng.Rules().Rules) < 10 {
+		t.Fatalf("expected repo rules.json loaded with Flock/Raven rules, got %d rules", len(eng.Rules().Rules))
+	}
+	if v := oui.Lookup("B4:1E:52:11:22:33"); v != "Flock Safety" {
+		t.Fatalf("expected Flock Safety OUI vendor, got %q", v)
+	}
+
+	now := time.Now().UTC()
+	// 1. High-confidence Flock Wi-Fi SoftAP
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "AA:BB:CC:11:22:01", Name: "Flock-84C21A",
+		RSSI: -62, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 2. High-confidence Flock direct OUI on BLE + XUNTONG mfg ID
+	eng.Ingest(model.Observation{
+		Type: model.RadioBLE, ID: "B4:1E:52:44:55:66", Name: "FS Ext Battery",
+		ManufacturerID: "0x09C8", RSSI: -58, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 3. Warn-level Raven acoustic sensor BLE service UUID
+	eng.Ingest(model.Observation{
+		Type: model.RadioBLE, ID: "12:34:56:78:9A:BC", ServiceUUIDs: []string{"0x3100"},
+		RSSI: -70, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 4. Info-level OEM OUI hint (must NOT escalate to high/warn)
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "58:8E:81:AA:BB:CC", Name: "GenericRouter",
+		RSSI: -74, FirstSeen: now, LastSeen: now,
+	}, nil)
+	// 5. Benign Wi-Fi containing "Penguin" (should NOT trigger false positive!)
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "AA:11:22:33:44:55", Name: "PenguinCoffeeGuest",
+		RSSI: -65, FirstSeen: now, LastSeen: now,
+	}, nil)
+
+	var sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, sawFalsePos bool
+	for _, a := range eng.Alerts() {
+		switch {
+		case a.DeviceID == "AA:BB:CC:11:22:01" && a.Category == "alpr" && a.Severity == model.SeverityHigh:
+			sawFlockWiFi = true
+		case a.DeviceID == "B4:1E:52:44:55:66" && a.Category == "alpr" && a.Severity == model.SeverityHigh:
+			sawFlockBLE = true
+		case a.DeviceID == "12:34:56:78:9A:BC" && a.Category == "alpr" && a.Severity == model.SeverityWarn:
+			sawRaven = true
+		case a.DeviceID == "58:8E:81:AA:BB:CC" && a.Category == "alpr" && a.Severity == model.SeverityInfo:
+			sawOEMInfo = true
+		case a.DeviceID == "AA:11:22:33:44:55":
+			sawFalsePos = true
+		}
+	}
+	if !sawFlockWiFi || !sawFlockBLE || !sawRaven || !sawOEMInfo {
+		t.Fatalf("missing expected ALPR/Raven alerts: wifi=%v ble=%v raven=%v oem=%v alerts=%+v",
+			sawFlockWiFi, sawFlockBLE, sawRaven, sawOEMInfo, eng.Alerts())
+	}
+	if sawFalsePos {
+		t.Fatalf("unexpected false-positive alert for PenguinCoffeeGuest: %+v", eng.Alerts())
+	}
+}

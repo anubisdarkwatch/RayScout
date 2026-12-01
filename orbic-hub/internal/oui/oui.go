@@ -360,4 +360,7 @@ var builtinOUIs = map[string]string{
 	"00:0F:E2": "H3C",
 	"20:39:56": "Starlink/SpaceX",
 	"74:24:9F": "Starlink/SpaceX",
+
+	// ALPR / Fixed Surveillance Infrastructure
+	"B4:1E:52": "Flock Safety",
 }

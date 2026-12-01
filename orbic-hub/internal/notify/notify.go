@@ -77,6 +77,8 @@ func BuildAlertCoT(a model.Alert, deviceName string) []byte {
 	switch a.Category {
 	case "rayhunter", "evil_twin", "pineapple", "deauth", "cell_anomaly":
 		cotType = "a-h-G" // Hostile / Threat ground event
+	case "alpr":
+		cotType = "a-s-G-E-S" // Suspect Ground Equipment - Sensor / ALPR Camera
 	case "tracker", "co_moving":
 		cotType = "a-s-G" // Suspect ground event
 	case "remote_id":
