@@ -66,6 +66,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/whitelist", s.handleWhitelist)
 	mux.HandleFunc("/api/v1/gps", s.handleGPS)
 	mux.HandleFunc("/api/v1/ingest", s.handleIngest)
+	mux.HandleFunc("/api/v1/mesh/ingest", s.handleMeshIngest)
 	mux.HandleFunc("/api/v1/companion/ota", s.handleCompanionOTA)
 	mux.HandleFunc("/api/v1/map", s.handleMapData)
 	mux.HandleFunc("/api/v1/trackers", s.handleTrackers)
@@ -290,7 +291,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "0.5.0",
+		"version":      "1.0.0",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -300,6 +301,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"gps":          s.gps.Current(),
 		"companion":    s.engine.CompanionStatus(),
 		"companions":   s.engine.Companions(),
+		"mesh_peers":   s.engine.MeshPeers(),
 		"rayhunter":    s.rayhunter.Status(),
 		"current_cell": currentCell,
 		"integrations": map[string]bool{
@@ -307,9 +309,37 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"wdgwars_configured":  snap.WDGWarsToken != "",
 			"wardrift_configured": snap.WardriftUsername != "" && snap.WardriftPassword != "",
 			"ntfy_configured":     snap.NtfyURL != "",
+			"mesh_configured":     snap.PeerHubURL != "",
 		},
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleMeshIngest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	snap := s.cfg.Snapshot()
+	if snap.PeerSyncToken != "" && r.Header.Get("X-RayScout-Token") != snap.PeerSyncToken {
+		http.Error(w, "unauthorized mesh token", http.StatusUnauthorized)
+		return
+	}
+	var batch model.MeshIngestBatch
+	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&batch); err != nil {
+		http.Error(w, "invalid mesh json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	remoteIP := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(remoteIP); err == nil {
+		remoteIP = host
+	}
+	accepted := s.engine.IngestMeshPeer(batch, remoteIP)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "ok",
+		"accepted": accepted,
+		"peers":    len(s.engine.MeshPeers()),
+	})
 }
 
 func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request) {
@@ -771,11 +801,15 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"discord_configured":      snap.DiscordWebhook != "",
 			"telegram_configured":     snap.TelegramBotToken != "" && snap.TelegramChatID != "",
 			"telegram_chat_id":        snap.TelegramChatID,
+			"peer_hub_url":            snap.PeerHubURL,
+			"peer_sync_configured":    snap.PeerSyncToken != "",
 			"whitelist_macs":          snap.WhitelistMACs,
 		})
 	case http.MethodPut, http.MethodPost:
 		var patch struct {
 			DeviceName           *string  `json:"device_name"`
+			PeerHubURL           *string  `json:"peer_hub_url"`
+			PeerSyncToken        *string  `json:"peer_sync_token"`
 			WiGLEAuthToken       *string  `json:"wigle_auth_token"`
 			WiGLEDonate          *bool    `json:"wigle_donate"`
 			WDGWarsURL           *string  `json:"wdgwars_url"`
@@ -803,6 +837,12 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Update(func(c *config.Config) {
 			if patch.DeviceName != nil && *patch.DeviceName != "" {
 				c.DeviceName = *patch.DeviceName
+			}
+			if patch.PeerHubURL != nil {
+				c.PeerHubURL = strings.TrimSpace(*patch.PeerHubURL)
+			}
+			if patch.PeerSyncToken != nil && *patch.PeerSyncToken != "" {
+				c.PeerSyncToken = strings.TrimSpace(*patch.PeerSyncToken)
 			}
 			if patch.WiGLEAuthToken != nil && *patch.WiGLEAuthToken != "" {
 				c.WiGLEAuthToken = strings.TrimSpace(*patch.WiGLEAuthToken)
@@ -890,7 +930,7 @@ func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-RayScout-Token")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

@@ -79,6 +79,12 @@ func BuildAlertCoT(a model.Alert, deviceName string) []byte {
 		cotType = "a-h-G" // Hostile / Threat ground event
 	case "alpr", "surveillance":
 		cotType = "a-s-G-E-S" // Suspect Ground Equipment - Sensor / ALPR / Surveillance Camera
+	case "mesh_lora", "mesh_peer":
+		if a.Severity == model.SeverityHigh {
+			cotType = "a-h-G"
+		} else {
+			cotType = "a-s-G"
+		}
 	case "tracker", "co_moving":
 		cotType = "a-s-G" // Suspect ground event
 	case "remote_id":

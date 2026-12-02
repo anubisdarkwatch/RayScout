@@ -365,8 +365,15 @@ static void pollLoRaRx() {
 
     SensorObs o;
     o.type = "LORA"; o.frequency = (int)TDECK_LORA_FREQ_MHZ; o.rssi = (int)rssi; o.source = "tdeck_lora";
-    o.id = (len >= 16) ? pm.text.substring(0, 14) : "LORA-TDECK";
-    o.name = pm.text; o.authMode = len >= 16 ? "[MESHTASTIC]" : "[LORA-915]";
+    if (rawTxt.startsWith("RS|")) {
+      o.id = "MESH-LORA-" + String(millis() % 100000);
+      o.name = rawTxt;
+      o.authMode = "[RAYSCOUT-MESH]";
+    } else {
+      o.id = (len >= 16) ? pm.text.substring(0, 14) : "LORA-TDECK";
+      o.name = pm.text;
+      o.authMode = len >= 16 ? "[MESHTASTIC]" : "[LORA-915]";
+    }
     if (g_outBatch.size() < 40) g_outBatch.push_back(o);
   }
   g_lora.startReceive();

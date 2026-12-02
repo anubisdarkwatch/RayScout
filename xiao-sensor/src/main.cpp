@@ -497,11 +497,12 @@ static void pollLoRaPassiveRx() {
   if (!loraReady || !loraRxFlag) return;
   loraRxFlag = false;
 
-  uint8_t buf[128];
+  uint8_t buf[192];
   size_t len = loraRadio.getPacketLength();
-  if (len > sizeof(buf)) len = sizeof(buf);
+  if (len >= sizeof(buf)) len = sizeof(buf) - 1;
   int state = loraRadio.readData(buf, len);
   if (state == RADIOLIB_ERR_NONE && len > 0) {
+    buf[len] = '\0';
     SensorObs o;
     o.type = "LORA";
     o.channel = 0;
@@ -509,9 +510,15 @@ static void pollLoRaPassiveRx() {
     o.rssi = (int)loraRadio.getRSSI();
     o.source = "xiao_lora";
 
-    // Standard Meshtastic LoRa header is 16 bytes:
-    // [0..3]=to (LE), [4..7]=from (LE), [8..11]=id (LE), [12]=flags (hopLimit bits 0..2)
-    if (len >= 16) {
+    String rawTxt = String((const char *)buf);
+    if (rawTxt.startsWith("RS|")) {
+      // Incoming RayScout 915 MHz LoRa Peer Mesh alert -> forward intact to local Orbic Hub!
+      o.id = "MESH-LORA-" + String(millis() % 100000);
+      o.name = rawTxt;
+      o.authMode = "[RAYSCOUT-MESH]";
+    } else if (len >= 16) {
+      // Standard Meshtastic LoRa header is 16 bytes:
+      // [0..3]=to (LE), [4..7]=from (LE), [8..11]=id (LE), [12]=flags (hopLimit bits 0..2)
       uint32_t toNode   = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 24);
       uint32_t fromNode = (uint32_t)buf[4] | ((uint32_t)buf[5] << 8) | ((uint32_t)buf[6] << 16) | ((uint32_t)buf[7] << 24);
       uint8_t hopLim    = buf[12] & 0x07;

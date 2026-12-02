@@ -376,3 +376,91 @@ func TestFlockALPRAndRavenDetection(t *testing.T) {
 		t.Fatalf("unexpected false-positive alert for PenguinCoffeeGuest: %+v", eng.Alerts())
 	}
 }
+
+func TestMultiOrbicLoRaAndIPMesh(t *testing.T) {
+	cfg := config.Default()
+	cfg.DeviceName = "RayScout-Orbic-1"
+	cfg.RulesPath = ""
+	cfg.CellBaselinePath = ""
+	eng := NewEngine(cfg, nil)
+	now := time.Now().UTC()
+
+	// 1. Incoming 915 MHz LoRa mesh alert from RayScout-Orbic-2
+	eng.Ingest(model.Observation{
+		Type:      model.RadioLoRa,
+		ID:        "MESH-LORA-101",
+		Name:      "RS|RayScout-Orbic-2|HIGH|Flock Safety ALPR|B4:1E:52:11:22:33|30.40750,-91.18020",
+		AuthMode:  "[RAYSCOUT-MESH]",
+		RSSI:      -82,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+
+	// 2. Self-echo from RayScout-Orbic-1 must be ignored
+	eng.Ingest(model.Observation{
+		Type:      model.RadioLoRa,
+		ID:        "MESH-LORA-102",
+		Name:      "RS|RayScout-Orbic-1|HIGH|Self Echo|AA:BB:CC:DD:EE:FF|",
+		AuthMode:  "[RAYSCOUT-MESH]",
+		RSSI:      -40,
+		FirstSeen: now,
+		LastSeen:  now,
+	}, nil)
+
+	// Verify anti-echo: incoming LoRa mesh alert must NOT re-queue onto outgoing LoRa TX!
+	if len(eng.loraQueue) != 0 {
+		t.Fatalf("anti-echo violated: incoming mesh alert re-queued for LoRa TX: %v", eng.loraQueue)
+	}
+
+	// 3. IP Peer Sync batch from RayScout-Orbic-3 (with EFF Rayhunter HIGH warning + observation)
+	accepted := eng.IngestMeshPeer(model.MeshIngestBatch{
+		NodeName: "RayScout-Orbic-3",
+		TotalObs: 42,
+		Rayhunter: &model.RayhunterStatus{
+			Reachable:     true,
+			HighWarnings:  1,
+			WarningCount:  1,
+			LatestWarning: "IMSI requested",
+			BatteryLevel:  88,
+		},
+		Observations: []model.Observation{
+			{Type: model.RadioWiFi, ID: "DE:AD:BE:EF:12:34", Name: "RemoteNet", RSSI: -64, FirstSeen: now, LastSeen: now, Source: "orbic_wifi"},
+			{Type: model.RadioWiFi, ID: "11:22:33:44:55:66", Name: "LoopNet", RSSI: -64, FirstSeen: now, LastSeen: now, Source: "mesh:Orbic-9"},
+		},
+	}, "100.64.0.3")
+	if accepted != 1 {
+		t.Fatalf("expected 1 accepted remote obs (skipping mesh: loop), got %d", accepted)
+	}
+
+	// Verify MeshPeers registry has both LoRa and IP peers
+	peers := eng.MeshPeers()
+	if len(peers) != 2 {
+		t.Fatalf("expected 2 mesh peers (Orbic-2 LoRa & Orbic-3 IP), got %+v", peers)
+	}
+
+	// Verify RecentLocalForMesh excludes remote mesh: observations and mesh alerts
+	localObs, localAlerts := eng.RecentLocalForMesh(now.Add(-time.Minute))
+	for _, o := range localObs {
+		if o.ID == "DE:AD:BE:EF:12:34" {
+			t.Fatalf("RecentLocalForMesh leaked remote mesh observation: %+v", o)
+		}
+	}
+	for _, a := range localAlerts {
+		if a.Category == "mesh_lora" || a.Category == "mesh_peer" {
+			t.Fatalf("RecentLocalForMesh leaked remote mesh alert: %+v", a)
+		}
+	}
+
+	var sawLoRaAlert, sawIPRhAlert bool
+	for _, a := range eng.Alerts() {
+		if a.Category == "mesh_lora" && a.Severity == model.SeverityHigh && a.GPS != nil && a.GPS.Valid {
+			sawLoRaAlert = true
+		}
+		if a.Category == "mesh_peer" && a.Severity == model.SeverityHigh {
+			sawIPRhAlert = true
+		}
+	}
+	if !sawLoRaAlert || !sawIPRhAlert {
+		t.Fatalf("expected both LoRa & IP Rayhunter mesh alerts: lora=%v ip=%v alerts=%+v", sawLoRaAlert, sawIPRhAlert, eng.Alerts())
+	}
+}

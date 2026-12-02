@@ -15,13 +15,14 @@ import (
 	"rayscout/internal/collectors"
 	"rayscout/internal/config"
 	"rayscout/internal/detect"
+	"rayscout/internal/mesh"
 	"rayscout/internal/model"
 	"rayscout/internal/oui"
 	"rayscout/internal/server"
 	"rayscout/internal/store"
 )
 
-const version = "0.9.0"
+const version = "1.0.0"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -114,6 +115,18 @@ func main() {
 		go cellCol.Run(ctx)
 		go rhBridge.Run(ctx)
 	}
+
+	// Start Multi-Orbic Peer Mesh syncer (active whenever config.peer_hub_url is set).
+	peerSync := &mesh.PeerSyncer{
+		Cfg:       cfg,
+		Engine:    engine,
+		GPS:       gpsMgr,
+		Rayhunter: rhBridge,
+		Version:   version,
+		StartedAt: time.Now().UTC(),
+		Interval:  10 * time.Second,
+	}
+	go peerSync.Run(ctx)
 
 	srv := server.New(cfg, *cfgPath, engine, gpsMgr, rhBridge, sessStore, *demoMode)
 	httpSrv := &http.Server{

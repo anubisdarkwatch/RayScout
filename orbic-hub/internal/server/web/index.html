@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v0.9 // RF &amp; Counter-Surveillance Hub</title>
+<title>RayScout v1.0 // Multi-Orbic RF &amp; Counter-Surveillance Mesh</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -209,13 +209,14 @@
   <div class="brand-wrap">
     <img class="brand-logo" src="/logo.jpg" alt="RayScout">
     <div>
-      <h1 id="hdrTitle">RAYSCOUT v0.9 // ORBIC RC400L</h1>
-      <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Multi-XIAO / Tab5 HUD Mesh</div>
+      <h1 id="hdrTitle">RAYSCOUT v1.0 // ORBIC RC400L</h1>
+      <div style="font-size:0.75rem;color:var(--muted)">Multi-Orbic LoRa/IP Mesh + Flock/Axon ALPR + Tab5 / T-Deck HUD</div>
     </div>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
     <span class="pill"><span class="dot" id="dotGPS"></span><span id="txtGPS">GPS: No Fix</span></span>
     <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO: Standalone</span></span>
+    <span class="pill" id="pillMesh" style="display:none"><span class="dot ok" id="dotMesh"></span><span id="txtMesh">MESH: 0</span></span>
     <span class="pill" id="pillBatt" style="display:none"><span id="txtBatt">Battery: --</span></span>
     <button onclick="toggleHudMode()" id="btnHud" title="1280x720 Touchscreen / Car / Tablet HUD Mode">HUD Mode</button>
   </div>
@@ -456,6 +457,12 @@
       <div><div class="label">WDGWars Profile Token (leave blank to keep)</div><input type="password" id="cfgWdgToken" placeholder="From wdgwars.pl profile"></div>
     </div>
 
+    <div class="sub-head">Multi-Orbic Peer Mesh Sync (IP / Tailscale + Off-Grid 915 MHz LoRa)</div>
+    <div class="form-grid">
+      <div><div class="label">Upstream Primary Hub URL (secondary Orbics only)</div><input type="text" id="cfgPeerHub" placeholder="http://100.x.y.z:8090 (leave blank on Primary Hub)"></div>
+      <div><div class="label">Shared Mesh Sync Token (optional, leave blank to keep)</div><input type="password" id="cfgPeerToken" placeholder="Optional X-RayScout-Token secret"></div>
+    </div>
+
     <div class="sub-head">ATAK / WinTAK (CoT UDP) &amp; Discord / Telegram Live Alerts</div>
     <div class="form-grid">
       <div><div class="label">ATAK CoT Host / Multicast IP</div><input type="text" id="cfgAtakHost" placeholder="239.2.3.1 (or WinTAK IP)"></div>
@@ -688,6 +695,19 @@ async function refreshStatus() {
     } else {
       document.getElementById('dotS3').className = 'dot';
       document.getElementById('txtS3').textContent = 'XIAO: Standalone';
+    }
+
+    // Multi-Orbic Mesh Peers summary (IP + 915 MHz LoRa)
+    const peers = (d.mesh_peers || []).filter(p => p.connected);
+    const pillMesh = document.getElementById('pillMesh');
+    if (pillMesh) {
+      if (peers.length > 0) {
+        pillMesh.style.display = 'inline-flex';
+        const pLabels = peers.map(p => `${p.node_name}[${(p.transport || 'ip').toUpperCase()}]`);
+        document.getElementById('txtMesh').textContent = `MESH (${peers.length}): ` + pLabels.join(' | ');
+      } else {
+        pillMesh.style.display = 'none';
+      }
     }
   } catch (e) {}
 }
@@ -1113,7 +1133,7 @@ async function refreshAlerts() {
     box.innerHTML = list.map(a => `
       <div class="alert-item ${a.severity} ${a.acked ? 'acked' : ''}">
         <div>
-          <div><strong>[${a.severity.toUpperCase()}] ${esc(a.title)}</strong>${a.category === 'alpr' ? '<span class="tag-chip alpr">ALPR / SURVEILLANCE</span>' : ''} <span style="color:var(--muted);font-size:0.75rem">${new Date(a.timestamp).toLocaleTimeString()}</span></div>
+          <div><strong>[${a.severity.toUpperCase()}] ${esc(a.title)}</strong>${a.category === 'alpr' ? '<span class="tag-chip alpr">ALPR / SURVEILLANCE</span>' : ''}${(a.category === 'mesh_lora' || a.category === 'mesh_peer') ? '<span class="tag-chip" style="background:#0c4a6e;color:#7dd3fc">ORBIC MESH</span>' : ''} <span style="color:var(--muted);font-size:0.75rem">${new Date(a.timestamp).toLocaleTimeString()}</span></div>
           <div style="font-size:0.82rem;margin-top:3px">${esc(a.detail)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0">
@@ -1225,6 +1245,7 @@ async function loadConfig() {
   document.getElementById('cfgAtakHost').value = d.atak_host || '';
   document.getElementById('cfgAtakPort').value = d.atak_port || 6969;
   document.getElementById('cfgTgChat').value = d.telegram_chat_id || '';
+  document.getElementById('cfgPeerHub').value = d.peer_hub_url || '';
 }
 
 async function saveConfig() {
@@ -1235,16 +1256,18 @@ async function saveConfig() {
     wardrift_login_path: document.getElementById('cfgWdLoginPath').value, wardrift_upload_path: document.getElementById('cfgWdUploadPath').value,
     atak_host: document.getElementById('cfgAtakHost').value.trim(),
     atak_port: parseInt(document.getElementById('cfgAtakPort').value, 10) || 6969,
-    telegram_chat_id: document.getElementById('cfgTgChat').value.trim()
+    telegram_chat_id: document.getElementById('cfgTgChat').value.trim(),
+    peer_hub_url: document.getElementById('cfgPeerHub').value.trim()
   };
   const wt = document.getElementById('cfgWigleToken').value.trim(); if (wt) body.wigle_auth_token = wt;
   const gt = document.getElementById('cfgWdgToken').value.trim(); if (gt) body.wdgwars_token = gt;
   const wp = document.getElementById('cfgWdPass').value; if (wp) body.wardrift_password = wp;
   const dw = document.getElementById('cfgDiscord').value.trim(); if (dw) body.discord_webhook = dw;
   const tt = document.getElementById('cfgTgToken').value.trim(); if (tt) body.telegram_bot_token = tt;
+  const pt = document.getElementById('cfgPeerToken').value.trim(); if (pt) body.peer_sync_token = pt;
   const r = await fetch('/api/v1/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   if (r.ok) {
-    ['cfgWigleToken','cfgWdgToken','cfgWdPass','cfgDiscord','cfgTgToken'].forEach(id => document.getElementById(id).value = '');
+    ['cfgWigleToken','cfgWdgToken','cfgWdPass','cfgDiscord','cfgTgToken','cfgPeerToken'].forEach(id => document.getElementById(id).value = '');
     setMsg('Settings saved'); refreshStatus();
   } else setMsg('Save failed', true);
 }

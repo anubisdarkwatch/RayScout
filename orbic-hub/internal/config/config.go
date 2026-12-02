@@ -52,6 +52,8 @@ type Config struct {
 	TelegramBotToken   string                 `json:"telegram_bot_token"`   // Optional Telegram Bot token
 	TelegramChatID     string                 `json:"telegram_chat_id"`     // Optional Telegram chat ID
 	DeviceName         string                 `json:"device_name"`          // Metadata tag written to WiGLE CSV header
+	PeerHubURL         string                 `json:"peer_hub_url"`         // Optional upstream Primary RayScout Hub URL (e.g. http://100.x.y.z:8090)
+	PeerSyncToken      string                 `json:"peer_sync_token"`      // Optional shared secret for multi-Orbic mesh sync
 	WhitelistMACs      []string               `json:"whitelist_macs"`       // Own devices ignored by co-moving detector
 	TrustedNetworks    []model.TrustedNetwork `json:"trusted_networks"`     // Known SSIDs/BSSIDs watched for Evil-Twin attacks
 }

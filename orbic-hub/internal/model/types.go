@@ -257,3 +257,29 @@ type RayhunterStatus struct {
 	LastChecked     time.Time `json:"last_checked"`
 	LastError       string    `json:"last_error,omitempty"`
 }
+
+// MeshPeerStatus tracks another RayScout Orbic Hub linked over IP or 915 MHz LoRa.
+type MeshPeerStatus struct {
+	NodeName          string    `json:"node_name"`
+	Connected         bool      `json:"connected"`
+	Transport         string    `json:"transport"` // "ip" or "lora"
+	LastSeen          time.Time `json:"last_seen"`
+	RemoteIP          string    `json:"remote_ip,omitempty"`
+	RayhunterOK       bool      `json:"rayhunter_ok"`
+	RayhunterWarnings int       `json:"rayhunter_warnings"`
+	BatteryLevel      int       `json:"battery_level"`
+	TotalObs          int       `json:"total_obs"`
+	GPS               *GPSFix   `json:"gps,omitempty"`
+}
+
+// MeshIngestBatch is periodically synced from secondary Orbic Hubs to a primary Hub.
+type MeshIngestBatch struct {
+	NodeName     string           `json:"node_name"`
+	Version      string           `json:"version,omitempty"`
+	UptimeSec    int64            `json:"uptime_sec,omitempty"`
+	TotalObs     int              `json:"total_obs,omitempty"`
+	GPS          *GPSFix          `json:"gps,omitempty"`
+	Rayhunter    *RayhunterStatus `json:"rayhunter,omitempty"`
+	Observations []Observation    `json:"observations,omitempty"`
+	Alerts       []Alert          `json:"alerts,omitempty"`
+}

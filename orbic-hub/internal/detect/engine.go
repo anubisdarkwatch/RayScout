@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,7 @@ type Engine struct {
 	prevNeighbors  int
 	baselineCells  map[string]bool // loaded from cell_baseline.csv if present
 	companions     map[string]*model.CompanionStatus
+	meshPeers      map[string]*model.MeshPeerStatus
 	dispatcher     *notify.Dispatcher
 	httpClient     *http.Client
 	onNewObs       func(model.Observation)
@@ -122,6 +124,7 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 		bssidSSIDs:    make(map[string]map[string]struct{}),
 		baselineCells: make(map[string]bool),
 		companions:    make(map[string]*model.CompanionStatus),
+		meshPeers:     make(map[string]*model.MeshPeerStatus),
 		dispatcher:    notify.NewDispatcher(),
 		httpClient:    &http.Client{Timeout: 4 * time.Second},
 		onNewObs:      onNewObs,
@@ -414,7 +417,10 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		e.recordTrackerLocked(obs)
 	}
 
-	// Pipeline 4: Modular signature matching (rules.json) + decoded Remote ID enrichment.
+	// Pipeline 4: Modular signature matching (rules.json) + decoded Remote ID enrichment + LoRa Mesh RX.
+	if obs.Type == model.RadioLoRa && (obs.AuthMode == "[RAYSCOUT-MESH]" || strings.HasPrefix(obs.Name, "RS|")) {
+		e.ingestLoRaMeshLocked(obs)
+	}
 	e.evaluateSignaturesLocked(obs)
 	sendDroneCoT := false
 	if obs.RemoteID != nil && (obs.RemoteID.BasicID != "" || obs.RemoteID.HasLocation || obs.RemoteID.HasOperator) {
@@ -764,11 +770,22 @@ func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Du
 	}
 	e.alertCooldown[dedupKey] = now
 
-	// Queue high/warn alerts for Wio-SX1262 LoRa relay.
-	if a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn {
-		msg := fmt.Sprintf("[RAYSCOUT %s] %s: %s", strings.ToUpper(string(a.Severity)), a.Title, a.DeviceID)
-		if len(msg) > 180 {
-			msg = msg[:180]
+	// Queue local high/warn alerts for Wio-SX1262 915 MHz LoRa Mesh relay (never re-relay incoming mesh alerts!).
+	if (a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn) &&
+		a.Category != "mesh_lora" && a.Category != "mesh_peer" {
+		origin := strings.ReplaceAll(e.cfg.Snapshot().DeviceName, "|", "-")
+		if origin == "" {
+			origin = "Orbic"
+		}
+		cleanTitle := strings.ReplaceAll(a.Title, "|", "-")
+		cleanDev := strings.ReplaceAll(a.DeviceID, "|", "-")
+		gpsPart := ""
+		if a.GPS != nil && a.GPS.Valid {
+			gpsPart = fmt.Sprintf("%.5f,%.5f", a.GPS.Latitude, a.GPS.Longitude)
+		}
+		msg := fmt.Sprintf("RS|%s|%s|%s|%s|%s", origin, strings.ToUpper(string(a.Severity)), cleanTitle, cleanDev, gpsPart)
+		if len(msg) > 170 {
+			msg = msg[:170]
 		}
 		if len(e.loraQueue) < 32 {
 			e.loraQueue = append(e.loraQueue, msg)
@@ -879,6 +896,214 @@ func (e *Engine) Companions() []model.CompanionStatus {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
 	return out
+}
+
+// ingestLoRaMeshLocked decodes incoming 915 MHz LoRa RayScout peer mesh alerts:
+//   RS|<origin_node>|<HIGH|WARN>|<title>|<device_id>|<lat,lon>
+// or legacy format RS|[RAYSCOUT HIGH] Title: DevID.
+func (e *Engine) ingestLoRaMeshLocked(obs model.Observation) {
+	raw := strings.TrimSpace(obs.Name)
+	if !strings.HasPrefix(raw, "RS|") {
+		return
+	}
+	parts := strings.Split(raw, "|")
+	origin := "LoRa-Peer"
+	sev := model.SeverityWarn
+	title := raw[3:]
+	devID := obs.ID
+	gps := obs.GPS
+
+	if len(parts) >= 4 {
+		if p := strings.TrimSpace(parts[1]); p != "" {
+			origin = p
+		}
+		if strings.EqualFold(strings.TrimSpace(parts[2]), "HIGH") {
+			sev = model.SeverityHigh
+		}
+		if p := strings.TrimSpace(parts[3]); p != "" {
+			title = p
+		}
+		if len(parts) >= 5 && strings.TrimSpace(parts[4]) != "" {
+			devID = strings.TrimSpace(parts[4])
+		}
+		if len(parts) >= 6 && strings.Contains(parts[5], ",") {
+			ll := strings.SplitN(strings.TrimSpace(parts[5]), ",", 2)
+			lat, err1 := strconv.ParseFloat(strings.TrimSpace(ll[0]), 64)
+			lon, err2 := strconv.ParseFloat(strings.TrimSpace(ll[1]), 64)
+			if err1 == nil && err2 == nil && (lat != 0 || lon != 0) {
+				gps = &model.GPSFix{
+					Latitude:  lat,
+					Longitude: lon,
+					Source:    "lora_mesh:" + origin,
+					Timestamp: time.Now().UTC(),
+					Valid:     true,
+				}
+			}
+		}
+	} else if strings.Contains(strings.ToUpper(raw), "HIGH") {
+		sev = model.SeverityHigh
+	}
+
+	// Never echo our own broadcasts back into ourselves.
+	localName := strings.TrimSpace(e.cfg.Snapshot().DeviceName)
+	if localName != "" && strings.EqualFold(origin, localName) {
+		return
+	}
+
+	now := time.Now().UTC()
+	peer, ok := e.meshPeers[origin]
+	if !ok {
+		peer = &model.MeshPeerStatus{NodeName: origin, BatteryLevel: -1}
+		e.meshPeers[origin] = peer
+	}
+	peer.Connected = true
+	peer.Transport = "lora"
+	peer.LastSeen = now
+	if gps != nil && gps.Valid {
+		cp := *gps
+		peer.GPS = &cp
+	}
+
+	e.addAlertLocked(model.Alert{
+		ID:        fmt.Sprintf("mlora-%d", now.UnixNano()),
+		Timestamp: now,
+		Severity:  sev,
+		Category:  "mesh_lora",
+		Title:     fmt.Sprintf("[MESH:%s] %s", origin, title),
+		Detail:    fmt.Sprintf("Remote 915 MHz LoRa alert from %s (RSSI %d dBm, target %s)", origin, obs.RSSI, devID),
+		DeviceID:  devID,
+		GPS:       gps,
+	}, "mlora|"+origin+"|"+title+"|"+devID, 45*time.Second)
+}
+
+// IngestMeshPeer merges observations, alerts, and Rayhunter status from a peer Orbic Hub over IP.
+func (e *Engine) IngestMeshPeer(batch model.MeshIngestBatch, remoteIP string) int {
+	node := strings.TrimSpace(batch.NodeName)
+	if node == "" {
+		node = "peer-" + remoteIP
+	}
+	if strings.EqualFold(node, strings.TrimSpace(e.cfg.Snapshot().DeviceName)) {
+		return 0 // Prevent self-sync loop
+	}
+
+	now := time.Now().UTC()
+	e.mu.Lock()
+	peer, ok := e.meshPeers[node]
+	if !ok {
+		peer = &model.MeshPeerStatus{NodeName: node, BatteryLevel: -1}
+		e.meshPeers[node] = peer
+	}
+	peer.Connected = true
+	peer.Transport = "ip"
+	peer.LastSeen = now
+	peer.RemoteIP = remoteIP
+	peer.TotalObs = batch.TotalObs
+	if batch.GPS != nil && batch.GPS.Valid {
+		cp := *batch.GPS
+		peer.GPS = &cp
+	}
+	if batch.Rayhunter != nil {
+		peer.RayhunterOK = batch.Rayhunter.Reachable
+		peer.RayhunterWarnings = batch.Rayhunter.WarningCount
+		peer.BatteryLevel = batch.Rayhunter.BatteryLevel
+		if batch.Rayhunter.HighWarnings > 0 {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("mrh-%d", now.UnixNano()),
+				Timestamp: now,
+				Severity:  model.SeverityHigh,
+				Category:  "mesh_peer",
+				Title:     fmt.Sprintf("[MESH:%s] EFF Rayhunter HIGH Warning", node),
+				Detail:    fmt.Sprintf("Remote Orbic %s reported %d high Rayhunter warning(s): %s", node, batch.Rayhunter.HighWarnings, batch.Rayhunter.LatestWarning),
+				GPS:       batch.GPS,
+			}, "mrh|"+node+"|"+batch.Rayhunter.LatestWarning, 2*time.Minute)
+		}
+	}
+
+	for _, a := range batch.Alerts {
+		if a.Category == "mesh_peer" || a.Category == "mesh_lora" {
+			continue // Anti-echo loop guard
+		}
+		if a.Severity != model.SeverityHigh && a.Severity != model.SeverityWarn {
+			continue
+		}
+		e.addAlertLocked(model.Alert{
+			ID:        fmt.Sprintf("mp-%s-%s", node, a.ID),
+			Timestamp: now,
+			Severity:  a.Severity,
+			Category:  "mesh_peer",
+			Title:     fmt.Sprintf("[MESH:%s] %s", node, a.Title),
+			Detail:    fmt.Sprintf("Via peer %s (%s): %s", node, remoteIP, a.Detail),
+			DeviceID:  a.DeviceID,
+			GPS:       a.GPS,
+		}, "mp|"+node+"|"+a.ID, 5*time.Minute)
+	}
+	e.mu.Unlock()
+
+	accepted := 0
+	for i := range batch.Observations {
+		if accepted >= 60 {
+			break
+		}
+		obs := batch.Observations[i]
+		if strings.HasPrefix(obs.Source, "mesh:") {
+			continue // Anti-echo loop guard
+		}
+		obs.Source = "mesh:" + node
+		e.Ingest(obs, batch.GPS)
+		accepted++
+	}
+	return accepted
+}
+
+// MeshPeers returns all peer Orbic Hubs seen over IP or 915 MHz LoRa.
+func (e *Engine) MeshPeers() []model.MeshPeerStatus {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]model.MeshPeerStatus, 0, len(e.meshPeers))
+	for _, p := range e.meshPeers {
+		cp := *p
+		maxAge := 90 * time.Second
+		if cp.Transport == "lora" {
+			maxAge = 15 * time.Minute
+		}
+		cp.Connected = time.Since(cp.LastSeen) < maxAge
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastSeen.After(out[j].LastSeen) })
+	return out
+}
+
+// RecentLocalForMesh returns recent locally-captured observations and alerts (excluding remote mesh items).
+func (e *Engine) RecentLocalForMesh(since time.Time) ([]model.Observation, []model.Alert) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	obsOut := make([]model.Observation, 0, 40)
+	for _, o := range e.observations {
+		if strings.HasPrefix(o.Source, "mesh:") {
+			continue
+		}
+		if o.LastSeen.After(since) {
+			obsOut = append(obsOut, *o)
+		}
+	}
+	sort.Slice(obsOut, func(i, j int) bool { return obsOut[i].LastSeen.After(obsOut[j].LastSeen) })
+	if len(obsOut) > 40 {
+		obsOut = obsOut[:40]
+	}
+
+	alertOut := make([]model.Alert, 0, 12)
+	for _, a := range e.alerts {
+		if a.Category == "mesh_peer" || a.Category == "mesh_lora" {
+			continue
+		}
+		if (a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn) && a.Timestamp.After(since) {
+			alertOut = append(alertOut, a)
+			if len(alertOut) >= 12 {
+				break
+			}
+		}
+	}
+	return obsOut, alertOut
 }
 
 // Trackers returns detected BLE trackers (AirTag/Tile/SmartTag/Chipolo) with proximity trends.
