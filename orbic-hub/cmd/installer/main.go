@@ -22,7 +22,7 @@ import (
 var payloadFS embed.FS
 
 const (
-	installerVersion = "v1.0.0"
+	installerVersion = "v1.0.1"
 	defaultOrbicIP   = "192.168.1.1"
 	effLatestAPI     = "https://api.github.com/repos/EFForg/rayhunter/releases/latest"
 )
@@ -568,6 +568,28 @@ func installRayScoutRNDIS(reader *bufio.Reader, ip string, netSt orbicNetState) 
 	nameLine, _ := reader.ReadString('\n')
 	devName := strings.TrimSpace(nameLine)
 
+	fmt.Println("\nMesh Role for this Orbic:")
+	fmt.Println("  [1] Primary Hub / Standalone (Default — receives LoRa & IP peer feeds)")
+	fmt.Println("  [2] Secondary Mesh Node (IP / Tailscale / Router sync -> Primary Hub)")
+	fmt.Println("  [3] Off-Grid 915 MHz LoRa Peer (Auto-relays alerts via paired Wio-SX1262 / T-Deck)")
+	fmt.Print("Mesh Role [1-3, Enter for 1]: ")
+	roleLine, _ := reader.ReadString('\n')
+	roleChoice := strings.TrimSpace(roleLine)
+	peerHubURL := ""
+	peerSyncToken := ""
+	if roleChoice == "2" {
+		fmt.Print("  Upstream Primary Hub URL (e.g. http://100.x.y.z:8090): ")
+		uLine, _ := reader.ReadString('\n')
+		peerHubURL = strings.TrimSpace(uLine)
+		fmt.Print("  Shared Mesh Sync Token (optional, Enter to skip): ")
+		tLine, _ := reader.ReadString('\n')
+		peerSyncToken = strings.TrimSpace(tLine)
+	} else if roleChoice == "1" {
+		fmt.Print("  Optional Shared Mesh Sync Token for incoming peers (Enter to keep/skip): ")
+		tLine, _ := reader.ReadString('\n')
+		peerSyncToken = strings.TrimSpace(tLine)
+	}
+
 	clearQMDL := false
 	if netSt.RHReachable && netSt.DiskAvailMB < 25.0 {
 		fmt.Printf("\n[!] Orbic /data is nearly full (%.1f MB free, %s used by old Rayhunter captures).\n",
@@ -626,11 +648,11 @@ func installRayScoutRNDIS(reader *bufio.Reader, ip string, netSt orbicNetState) 
 		return err
 	}
 
-	if !hasExistingCfg || devName != "" {
+	if !hasExistingCfg || devName != "" || peerHubURL != "" || peerSyncToken != "" {
 		var cfgMap map[string]any
 		if json.Unmarshal(cfgBytes, &cfgMap) == nil {
 			if hasExistingCfg {
-				// Preserve existing tokens when updating device name
+				// Preserve existing tokens when updating device name or mesh settings
 				existingRaw, _ := runOrbicShell(effExe, ip, pw, "cat /data/rayscout/config.json", 15*time.Second)
 				existingClean := cleanShellOutput(existingRaw)
 				if idx := strings.Index(existingClean, "{"); idx >= 0 {
@@ -642,6 +664,12 @@ func installRayScoutRNDIS(reader *bufio.Reader, ip string, netSt orbicNetState) 
 			}
 			if devName != "" {
 				cfgMap["device_name"] = devName
+			}
+			if peerHubURL != "" {
+				cfgMap["peer_hub_url"] = peerHubURL
+			}
+			if peerSyncToken != "" {
+				cfgMap["peer_sync_token"] = peerSyncToken
 			}
 			if pretty, err := json.MarshalIndent(cfgMap, "", "  "); err == nil {
 				cfgBytes = append(pretty, '\n')
