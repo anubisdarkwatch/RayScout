@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v0.8 // Orbic RC400L RF &amp; Wardriving Hub</title>
+<title>RayScout v0.9 // RF &amp; Counter-Surveillance Hub</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -209,7 +209,7 @@
   <div class="brand-wrap">
     <img class="brand-logo" src="/logo.jpg" alt="RayScout">
     <div>
-      <h1>RAYSCOUT v0.5 // ORBIC RC400L</h1>
+      <h1 id="hdrTitle">RAYSCOUT v0.9 // ORBIC RC400L</h1>
       <div style="font-size:0.75rem;color:var(--muted)">Standalone Cellular/Wi-Fi Hub + Multi-XIAO / Tab5 HUD Mesh</div>
     </div>
   </div>
@@ -613,6 +613,10 @@ async function refreshStatus() {
     const r = await fetch('/api/v1/status');
     const d = await r.json();
     const s = d.stats || {};
+    if (d.device_name) {
+      const h = document.getElementById('hdrTitle');
+      if (h) h.textContent = `RAYSCOUT v${d.version || '0.9'} // ${d.device_name.toUpperCase()}`;
+    }
     document.getElementById('stWifi').textContent = s.wifi || 0;
     document.getElementById('stCell').textContent = s.cell || 0;
     document.getElementById('stBle').textContent = s.ble || 0;

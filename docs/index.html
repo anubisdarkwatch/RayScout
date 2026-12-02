@@ -105,11 +105,11 @@
     <h1>RAY<span>SCOUT</span> WEB FLASHER</h1>
     <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, <strong>LilyGO T-Deck Plus</strong>, &amp; <strong>M5Stack Tab5</strong> — zero PlatformIO, zero drivers, zero command line.</p>
     <div class="pill-row">
-      <span class="pill ok">v0.7.0 • CAIRN-Style RayScout OS UI</span>
-      <span class="pill">M5Stack Tab5 5&Prime; 720p HUD</span>
+      <span class="pill ok">v0.9.0 • Zero-ADB Orbic Installer</span>
+      <span class="pill">Flock / Raven / Axon / ALPR Pack</span>
+      <span class="pill">M5Stack Tab5 60Hz Swipe-Scroll HUD</span>
       <span class="pill">LilyGO T-Deck Plus Touch + QWERTY</span>
       <span class="pill">Multi-XIAO + LoRa Pager + OLED HUD</span>
-      <span class="pill">Pairs Automatically with Orbic RC400L</span>
     </div>
   </div>
 
@@ -222,18 +222,25 @@
     </div>
   </div>
 
-  <!-- Orbic RC400L Hub Card -->
-  <div class="card">
+  <!-- Orbic RC400L Hub Card (Zero Linux • Zero ADB!) -->
+  <div class="card featured" style="border-color:#1f5135;box-shadow:0 0 28px rgba(34,197,94,0.12)">
     <div>
-      <span class="badge orbic">Core Hub • Orbic RC400L</span>
-      <h2>Need to Install RayScout on Your Orbic RC400L?</h2>
-      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">
-        Download the single-file <strong>RayScout-Installer</strong> from GitHub Releases (Windows, macOS, or Linux). Plug in your Rayhunter Orbic via USB-C and double-click — zero Linux commands required.
+      <span class="badge lora">Core Hub • Zero Linux • Zero ADB Drivers</span>
+      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout)</h2>
+      <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
+        Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM and no ADB drivers</strong>:
       </p>
+      <ul>
+        <li><strong>Stock Orbic Ready:</strong> Automatically fetches EFF's official Rayhunter installer and installs <strong>EFF Rayhunter</strong> right from Windows/macOS/Linux</li>
+        <li><strong>One-Click RayScout + Auto-Start:</strong> Installs RayScout <code>v0.9.0</code> with the <strong>Flock / Raven / Axon / WatchGuard / Verkada</strong> ALPR detection pack and wires clean boot auto-start</li>
+        <li><strong>Smart Storage Cleanup &amp; Multi-Node Naming:</strong> Offers to clear full <code>.qmdl</code> partitions and lets you name each Orbic (<code>RayScout-Orbic-2</code>, etc.)</li>
+      </ul>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:10px">
-      <a class="flash-btn" style="flex:1;min-width:220px" href="https://github.com/anubisdarkwatch/RayScout/releases/latest">Download Orbic Installer (Latest Release)</a>
-      <a class="flash-btn" style="flex:1;min-width:180px;background:#16202d;border-color:#233042" href="https://github.com/anubisdarkwatch/RayScout">View Source &amp; Docs on GitHub</a>
+      <a class="flash-btn green" style="flex:2;min-width:240px" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-windows-amd64.exe">Download Windows Installer (.exe)</a>
+      <a class="flash-btn" style="flex:1;min-width:150px" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-darwin-arm64">macOS (Apple Silicon)</a>
+      <a class="flash-btn" style="flex:1;min-width:130px;background:#16202d;border-color:#233042" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-linux-amd64">Linux (x64)</a>
+      <a class="flash-btn" style="flex:1;min-width:150px;background:#16202d;border-color:#233042" href="https://github.com/anubisdarkwatch/RayScout">GitHub Docs</a>
     </div>
   </div>
 
