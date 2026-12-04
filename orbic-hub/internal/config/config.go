@@ -45,7 +45,17 @@ type Config struct {
 	WardriftUploadPath string   `json:"wardrift_upload_path"` // e.g. /api/upload
 	WardriftUsername   string   `json:"wardrift_username"`
 	WardriftPassword   string   `json:"wardrift_password"`
-	NtfyURL            string                 `json:"ntfy_url"`             // Optional ntfy.sh topic URL for push alerts
+	NtfyURL            string                 `json:"ntfy_url"`             // Optional ntfy.sh or self-hosted ntfy topic URL
+	NtfyToken          string                 `json:"ntfy_token"`           // Optional Bearer token or user:pass for private ntfy servers
+	PushoverAppToken   string                 `json:"pushover_app_token"`   // Optional Pushover Application API token
+	PushoverUserKey    string                 `json:"pushover_user_key"`    // Optional Pushover User/Group key
+	PushoverDevice     string                 `json:"pushover_device"`      // Optional Pushover target device name
+	PushoverSound      string                 `json:"pushover_sound"`       // Optional Pushover sound ("auto", "siren", "alien", "pushover", etc.)
+	PushoverEmergency  bool                   `json:"pushover_emergency"`   // Send HIGH alerts as Priority 2 (bypass Silent/DND until acked)
+	NotifyMinSeverity  string                 `json:"notify_min_severity"`  // "high", "warn" (default), or "info"
+	NotifyCategories   []string               `json:"notify_categories"`    // Enabled notification category groups (empty = all)
+	NotifyCooldownS    int                    `json:"notify_cooldown_s"`    // Minimum seconds between identical push notifications (default 60)
+	LowBatteryPct      int                    `json:"low_battery_pct"`      // Orbic low-battery alert threshold % (0 disables, default 20)
 	ATAKHost           string                 `json:"atak_host"`            // Optional ATAK/WinTAK CoT UDP host or multicast (e.g. 239.2.3.1)
 	ATAKPort           int                    `json:"atak_port"`            // Default 6969
 	DiscordWebhook     string                 `json:"discord_webhook"`      // Optional Discord webhook URL
@@ -56,6 +66,21 @@ type Config struct {
 	PeerSyncToken      string                 `json:"peer_sync_token"`      // Optional shared secret for multi-Orbic mesh sync
 	WhitelistMACs      []string               `json:"whitelist_macs"`       // Own devices ignored by co-moving detector
 	TrustedNetworks    []model.TrustedNetwork `json:"trusted_networks"`     // Known SSIDs/BSSIDs watched for Evil-Twin attacks
+	Watchlist          []model.WatchlistRule  `json:"watchlist"`            // Custom MAC/OUI/SSID/BLE/keyword notification triggers
+}
+
+// DefaultNotifyCategories lists all supported notification category groups.
+func DefaultNotifyCategories() []string {
+	return []string{
+		"rayhunter",
+		"alpr",
+		"wifi_attack",
+		"trackers",
+		"mesh",
+		"drones",
+		"watchlist",
+		"battery",
+	}
 }
 
 // Default returns sensible defaults tuned for the Orbic RC400L running Rayhunter.
@@ -81,10 +106,16 @@ func Default() *Config {
 		WardriftURL:          "https://wardrift.net",
 		WardriftLoginPath:    "/api/login",
 		WardriftUploadPath:   "/api/upload",
+		PushoverSound:        "auto",
+		NotifyMinSeverity:    "warn",
+		NotifyCategories:     DefaultNotifyCategories(),
+		NotifyCooldownS:      60,
+		LowBatteryPct:        20,
 		ATAKPort:             6969,
 		DeviceName:           "RayScout-Orbic-RC400L",
 		WhitelistMACs:        []string{},
 		TrustedNetworks:      []model.TrustedNetwork{},
+		Watchlist:            []model.WatchlistRule{},
 	}
 }
 
@@ -130,6 +161,8 @@ func (c *Config) Snapshot() Config {
 	cp := *c
 	cp.WhitelistMACs = append([]string(nil), c.WhitelistMACs...)
 	cp.TrustedNetworks = append([]model.TrustedNetwork(nil), c.TrustedNetworks...)
+	cp.NotifyCategories = append([]string(nil), c.NotifyCategories...)
+	cp.Watchlist = append([]model.WatchlistRule(nil), c.Watchlist...)
 	return cp
 }
 

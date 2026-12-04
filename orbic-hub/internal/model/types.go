@@ -50,6 +50,16 @@ type TrustedNetwork struct {
 	RequireEncrypted bool     `json:"require_encrypted"`
 }
 
+// WatchlistRule defines a custom user-defined RF notification trigger
+// matching any MAC, OUI, SSID, BLE name, vendor, or keyword.
+type WatchlistRule struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Pattern  string   `json:"pattern"`
+	Severity Severity `json:"severity,omitempty"` // "high", "warn" (default), "info"
+	Sound    string   `json:"sound,omitempty"`    // Optional Pushover sound override
+}
+
 // Observation is a normalized wireless sighting from Orbic or XIAO ESP32-S3.
 type Observation struct {
 	Type           RadioType     `json:"type"`
@@ -179,10 +189,11 @@ type Alert struct {
 	ID          string    `json:"id"`
 	Timestamp   time.Time `json:"timestamp"`
 	Severity    Severity  `json:"severity"`
-	Category    string    `json:"category"` // co_moving, cell_anomaly, signature, remote_id, deauth, rayhunter, tracker, evil_twin
+	Category    string    `json:"category"` // co_moving, cell_anomaly, signature, alpr, remote_id, deauth, rayhunter, tracker, evil_twin, pineapple, mesh_lora, mesh_peer, watchlist, low_battery
 	Title       string    `json:"title"`
 	Detail      string    `json:"detail"`
 	DeviceID    string    `json:"device_id,omitempty"`
+	Sound       string    `json:"sound,omitempty"` // Optional Pushover sound override
 	GPS         *GPSFix   `json:"gps,omitempty"`
 	Acked       bool      `json:"acked"`
 	RelayedLoRa bool      `json:"relayed_lora"`

@@ -464,3 +464,37 @@ func TestMultiOrbicLoRaAndIPMesh(t *testing.T) {
 		t.Fatalf("expected both LoRa & IP Rayhunter mesh alerts: lora=%v ip=%v alerts=%+v", sawLoRaAlert, sawIPRhAlert, eng.Alerts())
 	}
 }
+
+func TestCustomWatchlistAlerts(t *testing.T) {
+	cfg := config.Default()
+	cfg.RulesPath = ""
+	cfg.CellBaselinePath = ""
+	cfg.Watchlist = []model.WatchlistRule{
+		{ID: "w1", Label: "Field Camera", Pattern: "DE:AD:BE", Severity: model.SeverityHigh, Sound: "siren"},
+		{ID: "w2", Label: "Delivery Van", Pattern: "van-tracker", Severity: model.SeverityWarn, Sound: "cosmic"},
+	}
+	eng := NewEngine(cfg, nil)
+	now := time.Now().UTC()
+
+	eng.Ingest(model.Observation{
+		Type: model.RadioWiFi, ID: "DE:AD:BE:11:22:33", Name: "Cam-01",
+		RSSI: -58, FirstSeen: now, LastSeen: now,
+	}, nil)
+	eng.Ingest(model.Observation{
+		Type: model.RadioBLE, ID: "11:22:33:44:55:66", Name: "My-Van-Tracker-9",
+		RSSI: -64, FirstSeen: now, LastSeen: now,
+	}, nil)
+
+	var sawCam, sawVan bool
+	for _, a := range eng.Alerts() {
+		if a.Category == "watchlist" && a.Title == "Watchlist: Field Camera" && a.Severity == model.SeverityHigh && a.Sound == "siren" {
+			sawCam = true
+		}
+		if a.Category == "watchlist" && a.Title == "Watchlist: Delivery Van" && a.Severity == model.SeverityWarn && a.Sound == "cosmic" {
+			sawVan = true
+		}
+	}
+	if !sawCam || !sawVan {
+		t.Fatalf("expected both watchlist alerts (cam=%v van=%v), got %+v", sawCam, sawVan, eng.Alerts())
+	}
+}

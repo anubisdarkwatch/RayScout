@@ -2,34 +2,148 @@ package notify
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"rayscout/internal/config"
 	"rayscout/internal/model"
 )
 
-// Dispatcher fans out high/warn alerts and live OpenDroneID drones to
-// ATAK/WinTAK (Cursor-on-Target UDP XML), Discord, and Telegram.
+const defaultPushoverEndpoint = "https://api.pushover.net/1/messages.json"
+
+// Dispatcher fans out filtered alerts and live OpenDroneID drones to
+// ntfy (ntfy.sh / self-hosted), Pushover, ATAK/WinTAK CoT UDP, Discord, and Telegram.
 type Dispatcher struct {
-	httpClient *http.Client
+	mu               sync.Mutex
+	httpClient       *http.Client
+	pushoverEndpoint string
+	lastPush         map[string]time.Time
 }
 
 func NewDispatcher() *Dispatcher {
 	return &Dispatcher{
-		httpClient: &http.Client{Timeout: 8 * time.Second},
+		httpClient:       &http.Client{Timeout: 8 * time.Second},
+		pushoverEndpoint: defaultPushoverEndpoint,
+		lastPush:         make(map[string]time.Time),
 	}
 }
 
-// SendAlert delivers an alert to all configured channels (ATAK, Discord, Telegram).
+// SetPushoverEndpoint overrides the Pushover API endpoint (primarily for unit tests).
+func (d *Dispatcher) SetPushoverEndpoint(endpoint string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if strings.TrimSpace(endpoint) != "" {
+		d.pushoverEndpoint = strings.TrimSpace(endpoint)
+	}
+}
+
+// CategoryGroup maps an internal alert category to a user-facing notification toggle group.
+func CategoryGroup(cat string) string {
+	switch strings.ToLower(strings.TrimSpace(cat)) {
+	case "rayhunter", "cell_anomaly":
+		return "rayhunter"
+	case "alpr", "surveillance", "signature":
+		return "alpr"
+	case "evil_twin", "pineapple", "deauth":
+		return "wifi_attack"
+	case "tracker", "co_moving":
+		return "trackers"
+	case "mesh_lora", "mesh_peer":
+		return "mesh"
+	case "remote_id":
+		return "drones"
+	case "watchlist":
+		return "watchlist"
+	case "low_battery":
+		return "battery"
+	default:
+		return "alpr"
+	}
+}
+
+func severityRank(sev model.Severity) int {
+	switch strings.ToLower(string(sev)) {
+	case "high":
+		return 3
+	case "warn":
+		return 2
+	case "info":
+		return 1
+	default:
+		return 1
+	}
+}
+
+// ShouldNotify reports whether an alert passes the user's configured minimum severity
+// and category filter checkboxes.
+func ShouldNotify(cfg config.Config, a model.Alert) bool {
+	minSev := model.Severity(strings.ToLower(strings.TrimSpace(cfg.NotifyMinSeverity)))
+	if minSev == "" {
+		minSev = model.SeverityWarn
+	}
+	if severityRank(a.Severity) < severityRank(minSev) {
+		return false
+	}
+	if len(cfg.NotifyCategories) == 0 {
+		return true
+	}
+	group := CategoryGroup(a.Category)
+	for _, enabled := range cfg.NotifyCategories {
+		if strings.EqualFold(strings.TrimSpace(enabled), group) || strings.EqualFold(strings.TrimSpace(enabled), a.Category) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Dispatcher) allowPush(cfg config.Config, a model.Alert) bool {
+	cd := cfg.NotifyCooldownS
+	if cd <= 0 {
+		return true
+	}
+	key := strings.ToLower(a.Category) + "|" + strings.ToUpper(a.DeviceID) + "|" + a.Title
+	now := time.Now().UTC()
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if prev, ok := d.lastPush[key]; ok && now.Sub(prev) < time.Duration(cd)*time.Second {
+		return false
+	}
+	if len(d.lastPush) > 512 {
+		cutoff := now.Add(-time.Duration(cd) * time.Second)
+		for k, ts := range d.lastPush {
+			if ts.Before(cutoff) {
+				delete(d.lastPush, k)
+			}
+		}
+	}
+	d.lastPush[key] = now
+	return true
+}
+
+// SendAlert delivers an alert to all configured channels after applying
+// severity/category filters and per-alert push cooldown.
 func (d *Dispatcher) SendAlert(cfg config.Config, a model.Alert) {
-	if a.Severity != model.SeverityHigh && a.Severity != model.SeverityWarn {
+	if !ShouldNotify(cfg, a) {
 		return
+	}
+	if !d.allowPush(cfg, a) {
+		return
+	}
+	if cfg.NtfyURL != "" {
+		_ = d.SendNtfy(cfg, a)
+	}
+	if cfg.PushoverAppToken != "" && cfg.PushoverUserKey != "" {
+		_ = d.SendPushover(cfg, a)
 	}
 	if cfg.ATAKHost != "" && a.GPS != nil && a.GPS.Valid {
 		cot := BuildAlertCoT(a, cfg.DeviceName)
@@ -41,6 +155,207 @@ func (d *Dispatcher) SendAlert(cfg config.Config, a model.Alert) {
 	if cfg.TelegramBotToken != "" && cfg.TelegramChatID != "" {
 		_ = d.SendTelegram(cfg.TelegramBotToken, cfg.TelegramChatID, a)
 	}
+}
+
+// SendNtfy pushes a rich notification to ntfy.sh or a self-hosted ntfy server,
+// including optional Bearer/Basic auth, emoji tags, priority, and a clickable GPS map link.
+func (d *Dispatcher) SendNtfy(cfg config.Config, a model.Alert) error {
+	target := strings.TrimSpace(cfg.NtfyURL)
+	if target == "" {
+		return fmt.Errorf("ntfy_url not configured")
+	}
+
+	var body strings.Builder
+	body.WriteString(a.Detail)
+	if a.DeviceID != "" {
+		body.WriteString("\nDevice: " + a.DeviceID)
+	}
+	if a.GPS != nil && a.GPS.Valid {
+		fmt.Fprintf(&body, "\nGPS: %.5f, %.5f", a.GPS.Latitude, a.GPS.Longitude)
+	}
+	if cfg.DeviceName != "" {
+		body.WriteString("\nHub: " + cfg.DeviceName)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(body.String()))
+	if err != nil {
+		return err
+	}
+
+	title := fmt.Sprintf("RayScout [%s]: %s", strings.ToUpper(string(a.Severity)), a.Title)
+	if cfg.DeviceName != "" {
+		title = fmt.Sprintf("[%s] %s (%s)", strings.ToUpper(string(a.Severity)), a.Title, cfg.DeviceName)
+	}
+	req.Header.Set("Title", sanitizeHeader(title))
+	req.Header.Set("Tags", ntfyTagsForAlert(a))
+	switch a.Severity {
+	case model.SeverityHigh:
+		req.Header.Set("Priority", "urgent")
+	case model.SeverityWarn:
+		req.Header.Set("Priority", "high")
+	default:
+		req.Header.Set("Priority", "default")
+	}
+	if a.GPS != nil && a.GPS.Valid {
+		req.Header.Set("Click", fmt.Sprintf("https://maps.google.com/?q=%.6f,%.6f", a.GPS.Latitude, a.GPS.Longitude))
+	}
+	if tok := strings.TrimSpace(cfg.NtfyToken); tok != "" {
+		if strings.Contains(tok, ":") && !strings.HasPrefix(tok, "tk_") {
+			req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(tok)))
+		} else {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+
+	resp, err := d.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return fmt.Errorf("ntfy HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return nil
+}
+
+// SendPushover pushes a notification via Pushover API (https://api.pushover.net/1/messages.json),
+// supporting custom per-category sounds, Emergency DND-bypass priority, and clickable GPS map links.
+func (d *Dispatcher) SendPushover(cfg config.Config, a model.Alert) error {
+	appTok := strings.TrimSpace(cfg.PushoverAppToken)
+	userKey := strings.TrimSpace(cfg.PushoverUserKey)
+	if appTok == "" || userKey == "" {
+		return fmt.Errorf("pushover_app_token and pushover_user_key required")
+	}
+
+	var msg strings.Builder
+	msg.WriteString(a.Detail)
+	if a.DeviceID != "" {
+		msg.WriteString("\nDevice: " + a.DeviceID)
+	}
+	if a.GPS != nil && a.GPS.Valid {
+		fmt.Fprintf(&msg, "\nGPS: %.5f, %.5f", a.GPS.Latitude, a.GPS.Longitude)
+	}
+	if cfg.DeviceName != "" {
+		msg.WriteString("\nHub: " + cfg.DeviceName)
+	}
+
+	title := fmt.Sprintf("RayScout [%s]: %s", strings.ToUpper(string(a.Severity)), a.Title)
+	if len(title) > 250 {
+		title = title[:250]
+	}
+
+	form := url.Values{}
+	form.Set("token", appTok)
+	form.Set("user", userKey)
+	form.Set("title", title)
+	form.Set("message", msg.String())
+	if dev := strings.TrimSpace(cfg.PushoverDevice); dev != "" {
+		form.Set("device", dev)
+	}
+
+	// Priority mapping: HIGH can optionally escalate to Emergency (2) to break through DND/Silent.
+	switch a.Severity {
+	case model.SeverityHigh:
+		if cfg.PushoverEmergency {
+			form.Set("priority", "2")
+			form.Set("retry", "60")
+			form.Set("expire", "600")
+		} else {
+			form.Set("priority", "1")
+		}
+	case model.SeverityWarn:
+		form.Set("priority", "0")
+	default:
+		form.Set("priority", "-1")
+	}
+
+	if sound := pushoverSoundForAlert(cfg, a); sound != "" {
+		form.Set("sound", sound)
+	}
+	if a.GPS != nil && a.GPS.Valid {
+		form.Set("url", fmt.Sprintf("https://maps.google.com/?q=%.6f,%.6f", a.GPS.Latitude, a.GPS.Longitude))
+		form.Set("url_title", "Open GPS Location in Google Maps")
+	}
+	if !a.Timestamp.IsZero() {
+		form.Set("timestamp", fmt.Sprintf("%d", a.Timestamp.Unix()))
+	}
+
+	d.mu.Lock()
+	endpoint := d.pushoverEndpoint
+	d.mu.Unlock()
+
+	resp, err := d.httpClient.PostForm(endpoint, form)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return fmt.Errorf("pushover HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
+func ntfyTagsForAlert(a model.Alert) string {
+	switch CategoryGroup(a.Category) {
+	case "rayhunter":
+		return "rotating_light,satellite"
+	case "alpr":
+		return "camera,eyes"
+	case "wifi_attack":
+		return "warning,radio"
+	case "trackers":
+		return "mag,footsteps"
+	case "mesh":
+		return "satellite_antenna,link"
+	case "drones":
+		return "airplane,radar"
+	case "watchlist":
+		return "star,bell"
+	case "battery":
+		return "battery,zap"
+	default:
+		if a.Severity == model.SeverityHigh {
+			return "rotating_light"
+		}
+		return "warning"
+	}
+}
+
+func pushoverSoundForAlert(cfg config.Config, a model.Alert) string {
+	if s := strings.TrimSpace(a.Sound); s != "" && !strings.EqualFold(s, "auto") {
+		return s
+	}
+	if s := strings.TrimSpace(cfg.PushoverSound); s != "" && !strings.EqualFold(s, "auto") {
+		return s
+	}
+	switch CategoryGroup(a.Category) {
+	case "rayhunter":
+		return "siren"
+	case "alpr":
+		return "alien"
+	case "wifi_attack":
+		return "bugle"
+	case "trackers":
+		return "persistent"
+	case "mesh":
+		return "intermission"
+	case "drones":
+		return "spacealarm"
+	case "watchlist":
+		return "cosmic"
+	case "battery":
+		return "falling"
+	default:
+		return "pushover"
+	}
+}
+
+func sanitizeHeader(s string) string {
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return strings.TrimSpace(s)
 }
 
 // SendDroneCoT broadcasts an ASTM F3411 OpenDroneID drone (and operator if present) to ATAK.
@@ -85,7 +400,7 @@ func BuildAlertCoT(a model.Alert, deviceName string) []byte {
 		} else {
 			cotType = "a-s-G"
 		}
-	case "tracker", "co_moving":
+	case "tracker", "co_moving", "watchlist":
 		cotType = "a-s-G" // Suspect ground event
 	case "remote_id":
 		cotType = "a-u-A-M-H-Q" // UAS / Drone

@@ -19,12 +19,14 @@ import (
 // without touching /dev/diag, surfacing Rayhunter health, battery, capture progress,
 // and live NDJSON analysis warnings in RayScout + LoRa.
 type RayhunterBridge struct {
-	mu           sync.RWMutex
-	baseURL      string
-	status       model.RayhunterStatus
-	lastWarnings int
-	client       *http.Client
-	onAlert      func(model.Alert)
+	mu                  sync.RWMutex
+	baseURL             string
+	status              model.RayhunterStatus
+	lastWarnings        int
+	lowBatteryAlerted   bool
+	lowBatteryThreshold func() int
+	client              *http.Client
+	onAlert             func(model.Alert)
 }
 
 func NewRayhunterBridge(baseURL string, onAlert func(model.Alert)) *RayhunterBridge {
@@ -38,6 +40,13 @@ func NewRayhunterBridge(baseURL string, onAlert func(model.Alert)) *RayhunterBri
 		client:  &http.Client{Timeout: 4 * time.Second},
 		onAlert: onAlert,
 	}
+}
+
+// SetLowBatteryThreshold registers a callback returning the low-battery alert % threshold (0 disables).
+func (r *RayhunterBridge) SetLowBatteryThreshold(fn func() int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lowBatteryThreshold = fn
 }
 
 func (r *RayhunterBridge) Status() model.RayhunterStatus {
@@ -133,14 +142,12 @@ func (r *RayhunterBridge) pollOnce(ctx context.Context) {
 		}
 	}
 
+	var pendingAlerts []model.Alert
+
 	r.mu.Lock()
 	prevWarnings := r.lastWarnings
 	if st.WarningCount > prevWarnings && r.onAlert != nil {
 		delta := st.WarningCount - prevWarnings
-		r.lastWarnings = st.WarningCount
-		r.status = st
-		r.mu.Unlock()
-
 		sev := model.SeverityWarn
 		if st.HighWarnings > 0 {
 			sev = model.SeverityHigh
@@ -149,7 +156,7 @@ func (r *RayhunterBridge) pollOnce(ctx context.Context) {
 		if st.LatestWarning != "" {
 			detail += " Latest: " + st.LatestWarning
 		}
-		r.onAlert(model.Alert{
+		pendingAlerts = append(pendingAlerts, model.Alert{
 			ID:        fmt.Sprintf("rh-%d", now.UnixNano()),
 			Timestamp: now,
 			Severity:  sev,
@@ -157,11 +164,43 @@ func (r *RayhunterBridge) pollOnce(ctx context.Context) {
 			Title:     "EFF Rayhunter Cellular Warning",
 			Detail:    detail,
 		})
-		return
 	}
 	r.lastWarnings = st.WarningCount
+
+	// Low-battery monitoring (matching EFF Rayhunter's LowBattery notification).
+	thresh := 20
+	if r.lowBatteryThreshold != nil {
+		thresh = r.lowBatteryThreshold()
+	}
+	if thresh > 0 && st.BatteryLevel > 0 {
+		if st.BatteryPlugged || st.BatteryLevel >= thresh+5 {
+			r.lowBatteryAlerted = false
+		} else if st.BatteryLevel <= thresh && !r.lowBatteryAlerted && r.onAlert != nil {
+			r.lowBatteryAlerted = true
+			sev := model.SeverityWarn
+			if st.BatteryLevel <= 10 {
+				sev = model.SeverityHigh
+			}
+			pendingAlerts = append(pendingAlerts, model.Alert{
+				ID:        fmt.Sprintf("batt-%d", now.UnixNano()),
+				Timestamp: now,
+				Severity:  sev,
+				Category:  "low_battery",
+				Title:     fmt.Sprintf("Orbic Low Battery (%d%%)", st.BatteryLevel),
+				Detail:    fmt.Sprintf("Orbic hotspot battery dropped to %d%% (unplugged, threshold %d%%). Plug into USB power soon.", st.BatteryLevel, thresh),
+			})
+		}
+	}
+
 	r.status = st
+	cb := r.onAlert
 	r.mu.Unlock()
+
+	if cb != nil {
+		for _, a := range pendingAlerts {
+			cb(a)
+		}
+	}
 }
 
 func parseAnalysisReport(ndjson []byte, st *model.RayhunterStatus) {

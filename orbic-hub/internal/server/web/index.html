@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RayScout v1.0 // Multi-Orbic RF &amp; Counter-Surveillance Mesh</title>
+<title>RayScout v1.1 // Multi-Orbic RF &amp; Counter-Surveillance Mesh</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -108,6 +108,13 @@
   .search-input { width: 220px !important; margin-top: 0 !important; }
   .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
   .sub-head { font-size: 0.8rem; color: var(--accent); margin: 14px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  .chk-grid { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; }
+  .chk-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: #0b0f14; font-size: 0.78rem; cursor: pointer; user-select: none; }
+  .chk-pill:hover { border-color: var(--accent); }
+  .chk-pill input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+  .ch-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ch-badge { font-size: 0.73rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: #0b0f14; color: var(--muted); }
+  .ch-badge.on { border-color: var(--ok); color: #86efac; background: #0d2318; }
   .msg { font-size: 0.82rem; color: var(--ok); margin-left: 6px; }
   .msg.err { color: var(--high); }
   #radarCanvas { width: 100%; height: 420px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
@@ -209,8 +216,8 @@
   <div class="brand-wrap">
     <img class="brand-logo" src="/logo.jpg" alt="RayScout">
     <div>
-      <h1 id="hdrTitle">RAYSCOUT v1.0 // ORBIC RC400L</h1>
-      <div style="font-size:0.75rem;color:var(--muted)">Multi-Orbic LoRa/IP Mesh + Flock/Axon ALPR + Tab5 / T-Deck HUD</div>
+      <h1 id="hdrTitle">RAYSCOUT v1.1 // ORBIC RC400L</h1>
+      <div style="font-size:0.75rem;color:var(--muted)">Multi-Orbic LoRa/IP Mesh + Flock/Axon ALPR + ntfy / Pushover Custom Alerts</div>
     </div>
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
@@ -437,10 +444,90 @@
 
     <div class="sub-head">General &amp; Detection</div>
     <div class="form-grid">
-      <div><div class="label">Device Name (WiGLE Header)</div><input type="text" id="cfgDeviceName"></div>
-      <div><div class="label">ntfy.sh Alert Topic URL (optional)</div><input type="text" id="cfgNtfy" placeholder="https://ntfy.sh/my-rayscout-topic"></div>
+      <div><div class="label">Device Name (WiGLE &amp; Alert Header)</div><input type="text" id="cfgDeviceName"></div>
       <div><div class="label">Co-Moving Min Distinct Cell Towers</div><input type="number" id="cfgMinCells" min="2" max="20"></div>
+      <div><div class="label">Orbic Low Battery Alert % (0 = Off)</div><input type="number" id="cfgLowBatt" min="0" max="80" placeholder="20"></div>
     </div>
+
+    <div class="sub-head">Custom Notification Center (Pushover • ntfy • Discord • Telegram • ATAK)</div>
+    <div class="ch-strip" id="notifyStatusStrip">
+      <span class="ch-badge" id="chPushover">Pushover: Off</span>
+      <span class="ch-badge" id="chNtfy">ntfy: Off</span>
+      <span class="ch-badge" id="chDiscord">Discord: Off</span>
+      <span class="ch-badge" id="chTelegram">Telegram: Off</span>
+      <span class="ch-badge" id="chAtak">ATAK CoT: Off</span>
+    </div>
+
+    <div style="font-size:0.75rem;color:var(--muted);margin-bottom:6px"><strong>Pushover (pushover.net)</strong> — native iOS/Android push with custom alert sounds &amp; optional DND bypass</div>
+    <div class="form-grid" style="margin-bottom:10px">
+      <div><div class="label">Pushover User / Group Key</div><input type="text" id="cfgPoUser" placeholder="uQiRzpo4DXghDmr9QzzfQu27cmVRsG"></div>
+      <div><div class="label">Pushover App API Token (leave blank to keep)</div><input type="password" id="cfgPoToken" placeholder="azGDORePK8gMaC0QOYAMyEEuzJnyUi"></div>
+      <div><div class="label">Pushover Device Name (optional)</div><input type="text" id="cfgPoDevice" placeholder="All devices if blank"></div>
+      <div><div class="label">Pushover Alert Sound</div>
+        <select id="cfgPoSound" style="width:100%;margin-top:4px">
+          <option value="auto">Auto (Smart Sound per Threat Category)</option>
+          <option value="siren">siren (IMSI / High Alert)</option>
+          <option value="alien">alien (ALPR / Surveillance)</option>
+          <option value="cosmic">cosmic (Watchlist)</option>
+          <option value="bugle">bugle (Wi-Fi Attack)</option>
+          <option value="persistent">persistent (Trackers)</option>
+          <option value="spacealarm">spacealarm (Drones)</option>
+          <option value="intermission">intermission (Mesh)</option>
+          <option value="falling">falling (Low Battery)</option>
+          <option value="pushover">pushover (Default)</option>
+          <option value="none">none (Silent)</option>
+        </select>
+      </div>
+    </div>
+    <div class="chk-grid" style="margin-top:0">
+      <label class="chk-pill"><input type="checkbox" id="cfgPoEmergency"> <span>Pushover Emergency Priority (2) on HIGH alerts — breaks through Silent / Do Not Disturb until acknowledged</span></label>
+    </div>
+
+    <div style="font-size:0.75rem;color:var(--muted);margin:10px 0 6px"><strong>ntfy (ntfy.sh or Self-Hosted)</strong> — open-source HTTP push with emoji tags &amp; clickable GPS Maps links</div>
+    <div class="form-grid" style="margin-bottom:10px">
+      <div><div class="label">ntfy Topic URL</div><input type="text" id="cfgNtfy" placeholder="https://ntfy.sh/my-secret-rayscout-topic"></div>
+      <div><div class="label">ntfy Auth Token or user:pass (optional, leave blank to keep)</div><input type="password" id="cfgNtfyToken" placeholder="tk_... or username:password"></div>
+    </div>
+
+    <div style="font-size:0.75rem;color:var(--muted);margin:10px 0 4px"><strong>Alert Categories to Push</strong> (applies to Pushover, ntfy, Discord, Telegram &amp; ATAK)</div>
+    <div class="chk-grid" id="notifyCatChecks">
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="rayhunter" checked> <span>EFF Rayhunter / IMSI</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="alpr" checked> <span>Flock / Axon / ALPR</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="wifi_attack" checked> <span>Evil-Twin / Pineapple / Deauth</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="trackers" checked> <span>BLE Trackers / Co-Moving</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="mesh" checked> <span>Orbic Mesh Peers</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="drones" checked> <span>Drones / OpenDroneID</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="watchlist" checked> <span>Custom Watchlist Hits</span></label>
+      <label class="chk-pill"><input type="checkbox" class="ncat" value="battery" checked> <span>Orbic Low Battery</span></label>
+    </div>
+    <div class="form-grid" style="margin-bottom:10px">
+      <div><div class="label">Minimum Push Severity</div>
+        <select id="cfgMinSev" style="width:100%;margin-top:4px">
+          <option value="warn">WARN + HIGH (Recommended)</option>
+          <option value="high">HIGH Only (Critical Threats)</option>
+          <option value="info">ALL (INFO + WARN + HIGH)</option>
+        </select>
+      </div>
+      <div><div class="label">Per-Device Push Cooldown (seconds, 0 = instant)</div><input type="number" id="cfgCooldown" min="0" max="86400" placeholder="60"></div>
+      <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
+        <button class="primary" onclick="saveConfig()">Save Notification Settings</button>
+        <button class="green" onclick="sendTestNotify()">Send Test Alert (All Channels)</button>
+      </div>
+    </div>
+
+    <div class="sub-head">Custom Watchlist Triggers (Instant Push on Any MAC, OUI, SSID, BLE Name, or Keyword)</div>
+    <div class="form-grid" style="margin-bottom:8px">
+      <div><div class="label">Alert Label</div><input type="text" id="wlLabel" placeholder="e.g. Neighbor Camera / Work Van"></div>
+      <div><div class="label">Match Pattern (MAC / OUI / SSID / BLE / Vendor)</div><input type="text" id="wlPattern" placeholder="e.g. B4:1E:52 or Flock- or MyTarget"></div>
+      <div><div class="label">Severity &amp; Pushover Sound</div>
+        <div style="display:flex;gap:6px;margin-top:4px">
+          <select id="wlSev" style="flex:1"><option value="warn">WARN</option><option value="high">HIGH</option><option value="info">INFO</option></select>
+          <select id="wlSound" style="flex:1"><option value="">Auto Sound</option><option value="siren">siren</option><option value="alien">alien</option><option value="cosmic">cosmic</option><option value="bugle">bugle</option><option value="persistent">persistent</option><option value="pushover">pushover</option></select>
+        </div>
+      </div>
+      <div style="display:flex;align-items:flex-end"><button class="primary" onclick="addWatchlistRule()">+ Add Watchlist Trigger</button></div>
+    </div>
+    <div id="watchlistChips" style="font-size:0.8rem;color:var(--muted);margin-bottom:12px"></div>
 
     <div class="sub-head">Wardrift (wardrift.net — Username &amp; Password Login)</div>
     <div class="form-grid">
@@ -470,7 +557,6 @@
       <div><div class="label">Discord Webhook URL (leave blank to keep)</div><input type="password" id="cfgDiscord" placeholder="https://discord.com/api/webhooks/..."></div>
       <div><div class="label">Telegram Bot Token (leave blank to keep)</div><input type="password" id="cfgTgToken" placeholder="123456:ABC-DEF..."></div>
       <div><div class="label">Telegram Chat ID</div><input type="text" id="cfgTgChat" placeholder="-1001234567890"></div>
-      <div style="display:flex;align-items:flex-end"><button onclick="sendTestNotify()">Send Test Alert</button></div>
     </div>
 
     <div class="sub-head">XIAO ESP32-S3 Wireless OTA Firmware Update (Over Orbic Wi-Fi)</div>
@@ -579,7 +665,7 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'rules') loadRules();
-  if (name === 'settings') { loadConfig(); loadTrusted(); populateOtaNodes(); }
+  if (name === 'settings') { loadConfig(); loadTrusted(); loadWatchlist(); populateOtaNodes(); }
   if (name === 'sessions') refreshSessions();
   if (name === 'trackers') refreshTrackersAndProbes();
   if (name === 'analytics') refreshAnalytics();
@@ -1232,11 +1318,80 @@ async function saveRules() {
   if (r.ok) { const d = await r.json(); setMsg('Reloaded ' + d.count + ' rules'); } else setMsg('Invalid JSON: ' + await r.text(), true);
 }
 
+async function loadWatchlist() {
+  const r = await fetch('/api/v1/watchlist');
+  const list = await r.json();
+  renderWatchlist(list);
+}
+
+function renderWatchlist(list) {
+  const el = document.getElementById('watchlistChips');
+  if (!el) return;
+  el.innerHTML = (list && list.length)
+    ? list.map(w => `<span class="pill" style="margin-right:6px;margin-bottom:6px"><strong>${esc(w.label || w.pattern)}</strong>: <code>${esc(w.pattern)}</code> [${esc((w.severity || 'warn').toUpperCase())}${w.sound ? ' • ' + esc(w.sound) : ''}] <a href="#" style="color:#ef4444;margin-left:5px;text-decoration:none" onclick="delWatchlistRule('${esc(w.id)}');return false">✕</a></span>`).join('')
+    : 'No custom watchlist triggers yet. Add any MAC, OUI (e.g. B4:1E:52), SSID, BLE name, or keyword to get instant push alerts.';
+}
+
+async function addWatchlistRule() {
+  const label = document.getElementById('wlLabel').value.trim();
+  const pattern = document.getElementById('wlPattern').value.trim();
+  const severity = document.getElementById('wlSev').value;
+  const sound = document.getElementById('wlSound').value;
+  if (!pattern) { setMsg('Enter a match pattern (MAC, OUI, SSID, BLE name, or keyword)', true); return; }
+  const r = await fetch('/api/v1/watchlist', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ label, pattern, severity, sound })
+  });
+  if (r.ok) {
+    const d = await r.json();
+    document.getElementById('wlLabel').value = '';
+    document.getElementById('wlPattern').value = '';
+    renderWatchlist(d.watchlist);
+    setMsg(`Added custom watchlist trigger '${label || pattern}'`);
+  } else {
+    setMsg('Watchlist error: ' + await r.text(), true);
+  }
+}
+
+async function delWatchlistRule(id) {
+  const r = await fetch('/api/v1/watchlist?id=' + encodeURIComponent(id), { method: 'DELETE' });
+  if (r.ok) {
+    const d = await r.json();
+    renderWatchlist(d.watchlist);
+    setMsg('Removed watchlist trigger');
+  }
+}
+
+function setChannelBadge(id, label, isOn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = label + ': ' + (isOn ? 'Active ✓' : 'Off');
+  el.className = 'ch-badge' + (isOn ? ' on' : '');
+}
+
 async function loadConfig() {
   const r = await fetch('/api/v1/config'); const d = await r.json();
   document.getElementById('cfgDeviceName').value = d.device_name || '';
   document.getElementById('cfgWdgUrl').value = d.wdgwars_url || '';
   document.getElementById('cfgNtfy').value = d.ntfy_url || '';
+  document.getElementById('cfgPoUser').value = d.pushover_user_key || '';
+  document.getElementById('cfgPoDevice').value = d.pushover_device || '';
+  document.getElementById('cfgPoSound').value = d.pushover_sound || 'auto';
+  document.getElementById('cfgPoEmergency').checked = !!d.pushover_emergency;
+  document.getElementById('cfgMinSev').value = d.notify_min_severity || 'warn';
+  document.getElementById('cfgCooldown').value = (d.notify_cooldown_s !== undefined && d.notify_cooldown_s !== null) ? d.notify_cooldown_s : 60;
+  document.getElementById('cfgLowBatt').value = (d.low_battery_pct !== undefined && d.low_battery_pct !== null) ? d.low_battery_pct : 20;
+  const activeCats = new Set((d.notify_categories || []).map(x => String(x).toLowerCase()));
+  document.querySelectorAll('#notifyCatChecks input.ncat').forEach(cb => {
+    cb.checked = activeCats.size === 0 || activeCats.has(cb.value);
+  });
+  setChannelBadge('chPushover', 'Pushover', !!d.pushover_configured);
+  setChannelBadge('chNtfy', 'ntfy' + (d.ntfy_token_configured ? ' (Auth)' : ''), !!d.ntfy_url);
+  setChannelBadge('chDiscord', 'Discord', !!d.discord_configured);
+  setChannelBadge('chTelegram', 'Telegram', !!d.telegram_configured);
+  setChannelBadge('chAtak', 'ATAK CoT', !!d.atak_host);
+  if (Array.isArray(d.watchlist)) renderWatchlist(d.watchlist);
+
   document.getElementById('cfgMinCells').value = d.comoving_min_cells || 3;
   document.getElementById('cfgWdUser').value = d.wardrift_username || '';
   document.getElementById('cfgWdUrl').value = d.wardrift_url || 'https://wardrift.net';
@@ -1249,9 +1404,20 @@ async function loadConfig() {
 }
 
 async function saveConfig() {
+  const selectedCats = Array.from(document.querySelectorAll('#notifyCatChecks input.ncat:checked')).map(cb => cb.value);
   const body = {
     device_name: document.getElementById('cfgDeviceName').value, wdgwars_url: document.getElementById('cfgWdgUrl').value,
-    ntfy_url: document.getElementById('cfgNtfy').value, comoving_min_cells: parseInt(document.getElementById('cfgMinCells').value, 10) || 3,
+    ntfy_url: document.getElementById('cfgNtfy').value.trim(),
+    pushover_user_key: document.getElementById('cfgPoUser').value.trim(),
+    pushover_device: document.getElementById('cfgPoDevice').value.trim(),
+    pushover_sound: document.getElementById('cfgPoSound').value,
+    pushover_emergency: document.getElementById('cfgPoEmergency').checked,
+    notify_min_severity: document.getElementById('cfgMinSev').value,
+    notify_categories: selectedCats,
+    notify_categories_set: true,
+    notify_cooldown_s: Math.max(0, parseInt(document.getElementById('cfgCooldown').value, 10) || 0),
+    low_battery_pct: Math.max(0, parseInt(document.getElementById('cfgLowBatt').value, 10) || 0),
+    comoving_min_cells: parseInt(document.getElementById('cfgMinCells').value, 10) || 3,
     wardrift_username: document.getElementById('cfgWdUser').value, wardrift_url: document.getElementById('cfgWdUrl').value,
     wardrift_login_path: document.getElementById('cfgWdLoginPath').value, wardrift_upload_path: document.getElementById('cfgWdUploadPath').value,
     atak_host: document.getElementById('cfgAtakHost').value.trim(),
@@ -1259,6 +1425,8 @@ async function saveConfig() {
     telegram_chat_id: document.getElementById('cfgTgChat').value.trim(),
     peer_hub_url: document.getElementById('cfgPeerHub').value.trim()
   };
+  const nt = document.getElementById('cfgNtfyToken').value.trim(); if (nt) body.ntfy_token = nt;
+  const ptPo = document.getElementById('cfgPoToken').value.trim(); if (ptPo) body.pushover_app_token = ptPo;
   const wt = document.getElementById('cfgWigleToken').value.trim(); if (wt) body.wigle_auth_token = wt;
   const gt = document.getElementById('cfgWdgToken').value.trim(); if (gt) body.wdgwars_token = gt;
   const wp = document.getElementById('cfgWdPass').value; if (wp) body.wardrift_password = wp;
@@ -1267,17 +1435,21 @@ async function saveConfig() {
   const pt = document.getElementById('cfgPeerToken').value.trim(); if (pt) body.peer_sync_token = pt;
   const r = await fetch('/api/v1/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
   if (r.ok) {
-    ['cfgWigleToken','cfgWdgToken','cfgWdPass','cfgDiscord','cfgTgToken','cfgPeerToken'].forEach(id => document.getElementById(id).value = '');
-    setMsg('Settings saved'); refreshStatus();
+    ['cfgNtfyToken','cfgPoToken','cfgWigleToken','cfgWdgToken','cfgWdPass','cfgDiscord','cfgTgToken','cfgPeerToken'].forEach(id => document.getElementById(id).value = '');
+    setMsg('Settings saved'); loadConfig(); refreshStatus();
   } else setMsg('Save failed', true);
 }
 
 async function sendTestNotify() {
-  setMsg('Sending test alert to configured channels...');
+  setMsg('Sending test alert to all configured channels...');
   const r = await fetch('/api/v1/notify/test', { method: 'POST' });
   const d = await r.json();
-  if (d.ok) setMsg('Test sent: ' + Object.entries(d.results).map(([k,v]) => `${k}=${v}`).join(' | '));
-  else setMsg(d.error || 'Test failed', true);
+  if (d.results) {
+    const summary = Object.entries(d.results).map(([k,v]) => `${k}=${v}`).join(' | ');
+    setMsg((d.ok ? 'Test sent: ' : 'Test partial/error: ') + summary, !d.ok);
+  } else {
+    setMsg(d.error || 'Test failed', true);
+  }
 }
 
 function populateOtaNodes() {

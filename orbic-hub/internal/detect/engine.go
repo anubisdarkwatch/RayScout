@@ -1,12 +1,10 @@
 package detect
 
 import (
-	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/http"
 	"os"
 	"sort"
 	"strconv"
@@ -104,7 +102,6 @@ type Engine struct {
 	companions     map[string]*model.CompanionStatus
 	meshPeers      map[string]*model.MeshPeerStatus
 	dispatcher     *notify.Dispatcher
-	httpClient     *http.Client
 	onNewObs       func(model.Observation)
 }
 
@@ -126,7 +123,6 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 		companions:    make(map[string]*model.CompanionStatus),
 		meshPeers:     make(map[string]*model.MeshPeerStatus),
 		dispatcher:    notify.NewDispatcher(),
-		httpClient:    &http.Client{Timeout: 4 * time.Second},
 		onNewObs:      onNewObs,
 	}
 	_ = e.LoadRules(cfg.Snapshot().RulesPath)
@@ -417,11 +413,12 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		e.recordTrackerLocked(obs)
 	}
 
-	// Pipeline 4: Modular signature matching (rules.json) + decoded Remote ID enrichment + LoRa Mesh RX.
+	// Pipeline 4: Modular signature matching (rules.json) + custom user Watchlist + decoded Remote ID enrichment + LoRa Mesh RX.
 	if obs.Type == model.RadioLoRa && (obs.AuthMode == "[RAYSCOUT-MESH]" || strings.HasPrefix(obs.Name, "RS|")) {
 		e.ingestLoRaMeshLocked(obs)
 	}
 	e.evaluateSignaturesLocked(obs)
+	e.evaluateWatchlistLocked(obs)
 	sendDroneCoT := false
 	if obs.RemoteID != nil && (obs.RemoteID.BasicID != "" || obs.RemoteID.HasLocation || obs.RemoteID.HasOperator) {
 		e.emitDecodedRemoteIDLocked(obs)
@@ -807,26 +804,64 @@ func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Du
 	}
 
 	cfgSnap := e.cfg.Snapshot()
-	if cfgSnap.NtfyURL != "" && (a.Severity == model.SeverityHigh || a.Severity == model.SeverityWarn) {
-		go e.sendNtfy(cfgSnap.NtfyURL, a)
-	}
-	if cfgSnap.ATAKHost != "" || cfgSnap.DiscordWebhook != "" || (cfgSnap.TelegramBotToken != "" && cfgSnap.TelegramChatID != "") {
+	if cfgSnap.NtfyURL != "" ||
+		(cfgSnap.PushoverAppToken != "" && cfgSnap.PushoverUserKey != "") ||
+		cfgSnap.ATAKHost != "" ||
+		cfgSnap.DiscordWebhook != "" ||
+		(cfgSnap.TelegramBotToken != "" && cfgSnap.TelegramChatID != "") {
 		go e.dispatcher.SendAlert(cfgSnap, a)
 	}
 }
 
-func (e *Engine) sendNtfy(url string, a model.Alert) {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(a.Detail))
-	if err != nil {
+// evaluateWatchlistLocked checks an observation against user-defined custom watchlist triggers
+// (any MAC, OUI, SSID, BLE name, vendor, or keyword configured in Settings).
+func (e *Engine) evaluateWatchlistLocked(obs model.Observation) {
+	rules := e.cfg.Snapshot().Watchlist
+	if len(rules) == 0 {
 		return
 	}
-	req.Header.Set("Title", fmt.Sprintf("RayScout [%s]: %s", strings.ToUpper(string(a.Severity)), a.Title))
-	if a.Severity == model.SeverityHigh {
-		req.Header.Set("Priority", "urgent")
-	}
-	resp, err := e.httpClient.Do(req)
-	if err == nil && resp != nil {
-		resp.Body.Close()
+	haystack := strings.ToLower(strings.Join([]string{
+		obs.ID,
+		obs.OUI,
+		obs.Name,
+		obs.Vendor,
+		obs.TrackerTag,
+		obs.AuthMode,
+	}, " | "))
+
+	now := time.Now().UTC()
+	for _, r := range rules {
+		pat := strings.ToLower(strings.TrimSpace(r.Pattern))
+		if pat == "" || !strings.Contains(haystack, pat) {
+			continue
+		}
+		sev := r.Severity
+		if sev != model.SeverityHigh && sev != model.SeverityWarn && sev != model.SeverityInfo {
+			sev = model.SeverityWarn
+		}
+		label := strings.TrimSpace(r.Label)
+		if label == "" {
+			label = r.Pattern
+		}
+		detail := fmt.Sprintf("Custom watchlist match '%s' (%s %s", r.Pattern, obs.Type, obs.ID)
+		if obs.Name != "" {
+			detail += fmt.Sprintf(" / %q", obs.Name)
+		}
+		if obs.RSSI != 0 {
+			detail += fmt.Sprintf(", %d dBm", obs.RSSI)
+		}
+		detail += ")."
+		e.addAlertLocked(model.Alert{
+			ID:        fmt.Sprintf("wl-%s-%d", r.ID, now.UnixNano()),
+			Timestamp: now,
+			Severity:  sev,
+			Category:  "watchlist",
+			Title:     "Watchlist: " + label,
+			Detail:    detail,
+			DeviceID:  obs.ID,
+			Sound:     r.Sound,
+			GPS:       obs.GPS,
+		}, "watchlist|"+r.ID+"|"+obs.ID, 2*time.Minute)
 	}
 }
 

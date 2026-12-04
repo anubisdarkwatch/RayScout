@@ -22,7 +22,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -81,6 +81,9 @@ func main() {
 	rhBridge := collectors.NewRayhunterBridge(snap.RayhunterURL, func(a model.Alert) {
 		a.GPS = gpsMgr.Current()
 		engine.PushExternalAlert(a)
+	})
+	rhBridge.SetLowBatteryThreshold(func() int {
+		return cfg.Snapshot().LowBatteryPct
 	})
 
 	// Start NMEA TCP/UDP GPS listener (works with ShareGPS / GPS2IP / gpsd).

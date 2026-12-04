@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/trackers", s.handleTrackers)
 	mux.HandleFunc("/api/v1/probes", s.handleProbes)
 	mux.HandleFunc("/api/v1/trusted-networks", s.handleTrustedNetworks)
+	mux.HandleFunc("/api/v1/watchlist", s.handleWatchlist)
 	mux.HandleFunc("/api/v1/notify/test", s.handleNotifyTest)
 	mux.HandleFunc("/api/v1/sessions", s.handleSessions)
 	mux.HandleFunc("/api/v1/sessions/new", s.handleNewSession)
@@ -201,13 +202,27 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 		ID:        fmt.Sprintf("test-%d", time.Now().Unix()),
 		Timestamp: time.Now().UTC(),
 		Severity:  model.SeverityWarn,
-		Category:  "signature",
+		Category:  "watchlist",
 		Title:     "RayScout Test Alert",
-		Detail:    fmt.Sprintf("Test notification from %s (v0.5.0)", snap.DeviceName),
+		Detail:    fmt.Sprintf("Test notification from %s (v1.1.0). Push notifications are working!", snap.DeviceName),
 		GPS:       gps,
 	}
 	disp := notify.NewDispatcher()
 	results := map[string]string{}
+	if snap.NtfyURL != "" {
+		if err := disp.SendNtfy(snap, testAlert); err != nil {
+			results["ntfy"] = "error: " + err.Error()
+		} else {
+			results["ntfy"] = "sent"
+		}
+	}
+	if snap.PushoverAppToken != "" && snap.PushoverUserKey != "" {
+		if err := disp.SendPushover(snap, testAlert); err != nil {
+			results["pushover"] = "error: " + err.Error()
+		} else {
+			results["pushover"] = "sent"
+		}
+	}
 	if snap.ATAKHost != "" {
 		if err := notify.SendUDP(snap.ATAKHost, snap.ATAKPort, notify.BuildAlertCoT(testAlert, snap.DeviceName)); err != nil {
 			results["atak"] = "error: " + err.Error()
@@ -230,10 +245,17 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(results) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "configure ATAK, Discord, or Telegram in Settings first"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "configure ntfy, Pushover, ATAK, Discord, or Telegram in Settings first"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+	allOK := true
+	for _, v := range results {
+		if strings.HasPrefix(v, "error:") {
+			allOK = false
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": allOK, "results": results})
 }
 
 func (s *Server) handleCompanionOTA(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +313,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "1.0.0",
+		"version":      "1.1.0",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -309,6 +331,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"wdgwars_configured":  snap.WDGWarsToken != "",
 			"wardrift_configured": snap.WardriftUsername != "" && snap.WardriftPassword != "",
 			"ntfy_configured":     snap.NtfyURL != "",
+			"pushover_configured": snap.PushoverAppToken != "" && snap.PushoverUserKey != "",
+			"discord_configured":  snap.DiscordWebhook != "",
+			"telegram_configured": snap.TelegramBotToken != "" && snap.TelegramChatID != "",
+			"atak_configured":     snap.ATAKHost != "",
 			"mesh_configured":     snap.PeerHubURL != "",
 		},
 	}
@@ -636,6 +662,78 @@ func (s *Server) handleTrustedNetworks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleWatchlist(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.cfg.Snapshot().Watchlist)
+	case http.MethodPost:
+		var req struct {
+			Label    string         `json:"label"`
+			Pattern  string         `json:"pattern"`
+			Severity model.Severity `json:"severity"`
+			Sound    string         `json:"sound"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		pattern := strings.TrimSpace(req.Pattern)
+		if pattern == "" {
+			http.Error(w, "pattern required (MAC, OUI, SSID, BLE name, or keyword)", http.StatusBadRequest)
+			return
+		}
+		label := strings.TrimSpace(req.Label)
+		if label == "" {
+			label = pattern
+		}
+		sev := req.Severity
+		if sev != model.SeverityHigh && sev != model.SeverityWarn && sev != model.SeverityInfo {
+			sev = model.SeverityWarn
+		}
+		rule := model.WatchlistRule{
+			ID:       fmt.Sprintf("wl-%d", time.Now().UnixNano()),
+			Label:    label,
+			Pattern:  pattern,
+			Severity: sev,
+			Sound:    strings.TrimSpace(req.Sound),
+		}
+		s.cfg.Update(func(c *config.Config) {
+			for i := range c.Watchlist {
+				if strings.EqualFold(c.Watchlist[i].Pattern, pattern) {
+					c.Watchlist[i].Label = label
+					c.Watchlist[i].Severity = sev
+					c.Watchlist[i].Sound = rule.Sound
+					return
+				}
+			}
+			c.Watchlist = append(c.Watchlist, rule)
+		})
+		if s.cfgPath != "" {
+			_ = s.cfg.Save(s.cfgPath)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "watchlist": s.cfg.Snapshot().Watchlist})
+	case http.MethodDelete:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		pattern := strings.TrimSpace(r.URL.Query().Get("pattern"))
+		s.cfg.Update(func(c *config.Config) {
+			out := c.Watchlist[:0]
+			for _, wl := range c.Watchlist {
+				if (id != "" && wl.ID == id) || (pattern != "" && strings.EqualFold(wl.Pattern, pattern)) {
+					continue
+				}
+				out = append(out, wl)
+			}
+			c.Watchlist = out
+		})
+		if s.cfgPath != "" {
+			_ = s.cfg.Save(s.cfgPath)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "removed", "watchlist": s.cfg.Snapshot().Watchlist})
+	default:
+		http.Error(w, "GET, POST, or DELETE required", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *Server) handleUploadAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
@@ -777,6 +875,18 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		snap := s.cfg.Snapshot()
+		cats := snap.NotifyCategories
+		if len(cats) == 0 {
+			cats = config.DefaultNotifyCategories()
+		}
+		minSev := snap.NotifyMinSeverity
+		if minSev == "" {
+			minSev = "warn"
+		}
+		poSound := snap.PushoverSound
+		if poSound == "" {
+			poSound = "auto"
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"device_name":             snap.DeviceName,
 			"wifi_interface":          snap.WiFiInterface,
@@ -796,6 +906,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"wardrift_username":       snap.WardriftUsername,
 			"wardrift_configured":     snap.WardriftUsername != "" && snap.WardriftPassword != "",
 			"ntfy_url":                snap.NtfyURL,
+			"ntfy_token_configured":   snap.NtfyToken != "",
+			"pushover_configured":     snap.PushoverAppToken != "" && snap.PushoverUserKey != "",
+			"pushover_user_key":       snap.PushoverUserKey,
+			"pushover_device":         snap.PushoverDevice,
+			"pushover_sound":          poSound,
+			"pushover_emergency":      snap.PushoverEmergency,
+			"notify_min_severity":     minSev,
+			"notify_categories":       cats,
+			"notify_cooldown_s":       snap.NotifyCooldownS,
+			"low_battery_pct":         snap.LowBatteryPct,
 			"atak_host":               snap.ATAKHost,
 			"atak_port":               snap.ATAKPort,
 			"discord_configured":      snap.DiscordWebhook != "",
@@ -804,6 +924,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"peer_hub_url":            snap.PeerHubURL,
 			"peer_sync_configured":    snap.PeerSyncToken != "",
 			"whitelist_macs":          snap.WhitelistMACs,
+			"watchlist":               snap.Watchlist,
 		})
 	case http.MethodPut, http.MethodPost:
 		var patch struct {
@@ -820,6 +941,18 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			WardriftUsername     *string  `json:"wardrift_username"`
 			WardriftPassword     *string  `json:"wardrift_password"`
 			NtfyURL              *string  `json:"ntfy_url"`
+			NtfyToken            *string  `json:"ntfy_token"`
+			ClearNtfyToken       *bool    `json:"clear_ntfy_token"`
+			PushoverAppToken     *string  `json:"pushover_app_token"`
+			PushoverUserKey      *string  `json:"pushover_user_key"`
+			PushoverDevice       *string  `json:"pushover_device"`
+			PushoverSound        *string  `json:"pushover_sound"`
+			PushoverEmergency    *bool    `json:"pushover_emergency"`
+			NotifyMinSeverity    *string  `json:"notify_min_severity"`
+			NotifyCategories     []string `json:"notify_categories"`
+			NotifyCategoriesSet  bool     `json:"notify_categories_set"`
+			NotifyCooldownS      *int     `json:"notify_cooldown_s"`
+			LowBatteryPct        *int     `json:"low_battery_pct"`
 			ATAKHost             *string  `json:"atak_host"`
 			ATAKPort             *int     `json:"atak_port"`
 			DiscordWebhook       *string  `json:"discord_webhook"`
@@ -873,6 +1006,48 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			if patch.NtfyURL != nil {
 				c.NtfyURL = strings.TrimSpace(*patch.NtfyURL)
+			}
+			if patch.ClearNtfyToken != nil && *patch.ClearNtfyToken {
+				c.NtfyToken = ""
+			}
+			if patch.NtfyToken != nil && *patch.NtfyToken != "" {
+				c.NtfyToken = strings.TrimSpace(*patch.NtfyToken)
+			}
+			if patch.PushoverAppToken != nil && *patch.PushoverAppToken != "" {
+				c.PushoverAppToken = strings.TrimSpace(*patch.PushoverAppToken)
+			}
+			if patch.PushoverUserKey != nil {
+				c.PushoverUserKey = strings.TrimSpace(*patch.PushoverUserKey)
+			}
+			if patch.PushoverDevice != nil {
+				c.PushoverDevice = strings.TrimSpace(*patch.PushoverDevice)
+			}
+			if patch.PushoverSound != nil {
+				c.PushoverSound = strings.TrimSpace(*patch.PushoverSound)
+			}
+			if patch.PushoverEmergency != nil {
+				c.PushoverEmergency = *patch.PushoverEmergency
+			}
+			if patch.NotifyMinSeverity != nil {
+				v := strings.ToLower(strings.TrimSpace(*patch.NotifyMinSeverity))
+				if v == "high" || v == "warn" || v == "info" {
+					c.NotifyMinSeverity = v
+				}
+			}
+			if patch.NotifyCategoriesSet || patch.NotifyCategories != nil {
+				clean := make([]string, 0, len(patch.NotifyCategories))
+				for _, cat := range patch.NotifyCategories {
+					if t := strings.ToLower(strings.TrimSpace(cat)); t != "" {
+						clean = append(clean, t)
+					}
+				}
+				c.NotifyCategories = clean
+			}
+			if patch.NotifyCooldownS != nil && *patch.NotifyCooldownS >= 0 && *patch.NotifyCooldownS <= 86400 {
+				c.NotifyCooldownS = *patch.NotifyCooldownS
+			}
+			if patch.LowBatteryPct != nil && *patch.LowBatteryPct >= 0 && *patch.LowBatteryPct <= 80 {
+				c.LowBatteryPct = *patch.LowBatteryPct
 			}
 			if patch.ATAKHost != nil {
 				c.ATAKHost = strings.TrimSpace(*patch.ATAKHost)
