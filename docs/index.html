@@ -90,6 +90,18 @@
 
   .tip-box { background: #101924; border-left: 4px solid var(--warn); border-radius: 6px; padding: 12px 14px; font-size: 0.8rem; color: var(--muted); margin-top: 14px; }
   .tip-box strong { color: #fde68a; }
+  .os-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: #0b1620; border: 1px solid #1f5135; border-radius: 8px; padding: 10px 14px; margin: 10px 0 12px; font-size: 0.8rem; }
+  .os-pill { font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #14532d; color: #86efac; text-transform: uppercase; letter-spacing: 0.04em; }
+  .checklist { margin-top: 12px; background: #0c131c; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 0.8rem; color: var(--muted); }
+  .checklist summary { cursor: pointer; color: #f8fafc; font-weight: 700; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+  .checklist summary::-webkit-details-marker { display: none; }
+  .checklist summary::after { content: "▾"; color: var(--accent); font-size: 0.95rem; }
+  .checklist[open] summary::after { content: "▴"; }
+  .checklist ol { padding-left: 18px; margin-top: 10px; }
+  .checklist li { margin-bottom: 6px; }
+  .dl-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .dl-btn-rec { order: -1; flex: 2 1 240px !important; border-color: var(--ok) !important; background: linear-gradient(135deg, #14532d, #166534) !important; box-shadow: 0 0 18px rgba(34,197,94,0.22); }
+  .dl-btn-alt { flex: 1 1 145px; background: #16202d; border-color: #233042; }
 
   footer { text-align: center; margin-top: 28px; font-size: 0.76rem; color: var(--muted); }
   footer a { color: var(--accent); text-decoration: none; }
@@ -258,22 +270,38 @@
   <div class="card featured" style="border-color:#1f5135;box-shadow:0 0 28px rgba(34,197,94,0.12)">
     <div>
       <span class="badge lora">Core Hub • Zero Linux • Zero ADB Drivers</span>
-      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout)</h2>
+      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.1.0)</h2>
       <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
-        Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM and no ADB drivers</strong>:
+        Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM, no terminal commands, and no ADB drivers</strong>:
       </p>
       <ul>
         <li><strong>Stock Orbic Ready:</strong> Automatically fetches EFF's official Rayhunter installer and installs <strong>EFF Rayhunter</strong> right from Windows/macOS/Linux</li>
-        <li><strong>One-Click RayScout + Auto-Start:</strong> Installs RayScout <code>v1.0.0</code> with <strong>Multi-Orbic LoRa/IP Mesh</strong> + <strong>Flock / Raven / Axon / WatchGuard / Verkada</strong> ALPR detection and wires clean boot auto-start</li>
-        <li><strong>Smart Storage Cleanup &amp; Multi-Node Naming:</strong> Offers to clear full <code>.qmdl</code> partitions and lets you name each Orbic (<code>RayScout-Orbic-2</code>, etc.)</li>
+        <li><strong>One-Click RayScout <code>v1.1.0</code> + Auto-Start:</strong> Installs <strong>Pushover &amp; ntfy Custom Notification Center</strong>, <strong>Multi-Orbic LoRa/IP Mesh</strong>, and the <strong>Flock / Raven / Axon / WatchGuard / Verkada</strong> ALPR pack with persistent boot auto-start</li>
+        <li><strong>Smart Storage Cleanup &amp; Safe Upgrades:</strong> Offers to clear full <code>.qmdl</code> partitions, lets you name each Orbic (<code>RayScout-Orbic-2</code>, etc.), and preserves your existing <code>config.json</code> tokens</li>
       </ul>
+
+      <div class="os-banner">
+        <div><span class="os-pill" id="osDetectedPill">Detected OS</span> <span id="osDetectedHint" style="color:var(--text);margin-left:6px">Choose your platform below to download the 1-click installer.</span></div>
+        <span style="color:var(--muted);font-size:0.74rem" id="osRunTip">Zero terminal required</span>
+      </div>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px">
-      <a class="flash-btn green" style="flex:2;min-width:240px" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-windows-amd64.exe">Download Windows Installer (.exe)</a>
-      <a class="flash-btn" style="flex:1;min-width:150px" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-darwin-arm64">macOS (Apple Silicon)</a>
-      <a class="flash-btn" style="flex:1;min-width:130px;background:#16202d;border-color:#233042" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-linux-amd64">Linux (x64)</a>
-      <a class="flash-btn" style="flex:1;min-width:150px;background:#16202d;border-color:#233042" href="https://github.com/anubisdarkwatch/RayScout">GitHub Docs</a>
+
+    <div class="dl-row" id="installerDownloads">
+      <a id="dlWin" class="flash-btn dl-btn-alt" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-windows-amd64.exe">Windows Installer (.exe)</a>
+      <a id="dlMac" class="flash-btn dl-btn-alt" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-darwin-arm64">macOS (Apple Silicon)</a>
+      <a id="dlLinux" class="flash-btn dl-btn-alt" href="https://github.com/anubisdarkwatch/RayScout/releases/latest/download/RayScout-Installer-linux-amd64">Linux (x64)</a>
+      <a class="flash-btn dl-btn-alt" href="https://github.com/anubisdarkwatch/RayScout">GitHub Docs</a>
     </div>
+
+    <details class="checklist">
+      <summary>First-Time / Used eBay Orbic RC400L Prep Checklist (4 Quick Steps)</summary>
+      <ol>
+        <li><strong>Factory Reset (Recommended for used/eBay Orbics):</strong> Pop off the back cover, leave the battery in while powered ON, and hold the tiny recessed <strong>Reset</strong> pinhole for ~10 seconds until the screen restarts.</li>
+        <li><strong>Insert Any SIM Card:</strong> Any Verizon/inactive/expired Nano-SIM works for passive EFF Rayhunter cellular monitoring (an active data plan is only needed if you want cloud Pushover/ntfy alerts over cellular).</li>
+        <li><strong>Grab the 8-Character Admin Password:</strong> Power on the Orbic and press the Menu button to view <strong>Wi-Fi / Admin Info</strong> (or check the sticker under the battery) for the 8-character admin password.</li>
+        <li><strong>Plug In USB-C &amp; Run RayScout-Installer:</strong> Connect the Orbic to your computer with a data USB-C cable (wait ~15s for <code>192.168.1.1</code> to appear), run the downloaded installer above, pick <code>[2]</code> to install EFF Rayhunter (if stock), then <code>[1]</code> to install RayScout + auto-start!</li>
+      </ol>
+    </details>
   </div>
 
   <footer>
@@ -282,5 +310,45 @@
   </footer>
 </div>
 </div>
+<script>
+(function detectOS() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const plat = (navigator.platform || '').toLowerCase();
+  const pill = document.getElementById('osDetectedPill');
+  const hint = document.getElementById('osDetectedHint');
+  const tip = document.getElementById('osRunTip');
+  const btnWin = document.getElementById('dlWin');
+  const btnMac = document.getElementById('dlMac');
+  const btnLin = document.getElementById('dlLinux');
+  if (!pill) return;
+
+  if (ua.includes('win') || plat.includes('win')) {
+    pill.textContent = 'Windows Detected';
+    hint.textContent = 'Download RayScout-Installer-windows-amd64.exe and double-click to run.';
+    tip.textContent = 'No ADB drivers • No WSL/Linux needed';
+    btnWin.classList.remove('dl-btn-alt');
+    btnWin.classList.add('dl-btn-rec');
+    btnWin.textContent = 'Download for Windows (.exe) — Recommended';
+  } else if (ua.includes('mac') || plat.includes('mac')) {
+    pill.textContent = 'macOS Detected';
+    hint.textContent = 'Download the macOS installer, then run chmod +x and launch in Terminal.';
+    tip.textContent = 'Works over USB-C or Orbic Wi-Fi';
+    btnMac.classList.remove('dl-btn-alt');
+    btnMac.classList.add('dl-btn-rec');
+    btnMac.textContent = 'Download for macOS (Apple Silicon) — Recommended';
+  } else if (ua.includes('linux') && !ua.includes('android')) {
+    pill.textContent = 'Linux Detected';
+    hint.textContent = 'Download the Linux x64 binary, chmod +x, and run ./RayScout-Installer-linux-amd64.';
+    tip.textContent = 'Works over USB RNDIS or ADB';
+    btnLin.classList.remove('dl-btn-alt');
+    btnLin.classList.add('dl-btn-rec');
+    btnLin.textContent = 'Download for Linux (x64) — Recommended';
+  } else {
+    pill.textContent = 'Desktop Required';
+    hint.textContent = 'Open this page on Windows, macOS, or Linux (Chrome/Edge) to flash your Orbic or ESP32.';
+    btnWin.classList.add('dl-btn-rec');
+  }
+})();
+</script>
 </body>
 </html>
