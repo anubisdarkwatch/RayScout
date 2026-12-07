@@ -117,7 +117,7 @@
     <h1>RAY<span>SCOUT</span> WEB FLASHER</h1>
     <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, <strong>LilyGO T-Deck Plus</strong>, &amp; <strong>M5Stack Tab5</strong> — zero PlatformIO, zero drivers, zero command line.</p>
     <div class="pill-row">
-      <span class="pill ok">v1.2.0 • Carrier/APN Unlock + Pushover/ntfy</span>
+      <span class="pill ok">v1.2.1 • Carrier Unlock + Pushover/ntfy + DOOM</span>
       <span class="pill">Multi-Orbic LoRa/IP Mesh</span>
       <span class="pill">Flock / Raven / Axon / ALPR Pack</span>
       <span class="pill">M5Stack Tab5 60Hz Swipe-Scroll HUD</span>
@@ -270,7 +270,7 @@
   <div class="card featured" style="border-color:#1f5135;box-shadow:0 0 28px rgba(34,197,94,0.12)">
     <div>
       <span class="badge lora">Core Hub • Zero Linux • Zero ADB Drivers</span>
-      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.2.0)</h2>
+      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.2.1)</h2>
       <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
         Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM, no terminal commands, and no ADB drivers</strong>:
       </p>
@@ -298,10 +298,23 @@
       <summary>First-Time / Used eBay Orbic RC400L Prep Checklist (4 Quick Steps)</summary>
       <ol>
         <li><strong>Factory Reset (Recommended for used/eBay Orbics):</strong> Pop off the back cover, leave the battery in while powered ON, and hold the tiny recessed <strong>Reset</strong> pinhole for ~10 seconds until the screen restarts.</li>
-        <li><strong>Insert Any SIM Card:</strong> Any Verizon/inactive/expired Nano-SIM works for passive EFF Rayhunter cellular monitoring (an active data plan is only needed if you want cloud Pushover/ntfy alerts over cellular).</li>
+        <li><strong>Insert Any SIM Card:</strong> Any Verizon/inactive/expired Nano-SIM works for passive EFF Rayhunter cellular monitoring. Want live Pushover / ntfy alerts on a <strong>Tello, AT&amp;T, or Hologram.io</strong> SIM? Use menu option <code>[4]</code> in <code>RayScout-Installer</code> to unlock the carrier APN + optional <strong>IoT Data Saver Guard</strong>!</li>
         <li><strong>Grab the 8-Character Admin Password:</strong> Power on the Orbic and press the Menu button to view <strong>Wi-Fi / Admin Info</strong> (or check the sticker under the battery) for the 8-character admin password.</li>
         <li><strong>Plug In USB-C &amp; Run RayScout-Installer:</strong> Connect the Orbic to your computer with a data USB-C cable (wait ~15s for <code>192.168.1.1</code> to appear), run the downloaded installer above, pick <code>[2]</code> to install EFF Rayhunter (if stock), then <code>[1]</code> to install RayScout + auto-start!</li>
       </ol>
+    </details>
+
+    <details class="checklist" style="border-color:#7f1d1d">
+      <summary style="color:#fca5a5">Bonus Side Quest: Opt-In Orbic RC400L Web UI DOOM Controller &amp; Live LCD Mirror</summary>
+      <div style="margin-top:10px;line-height:1.6">
+        Inspired by <a href="https://github.com/dc336/Orbic_RC400L_DOOM" style="color:var(--accent)">dc336/Orbic_RC400L_DOOM</a>, RayScout <code>v1.2.1+</code> includes a hidden, <strong>100% opt-in DOOM Web Controller</strong> (invisible unless <code>/data/doom/doom</code> &amp; <code>/data/doom/doom1.wad</code> are placed on your Orbic — zero boot scripts touched):
+        <ol>
+          <li><strong>Red <code>DOOM</code> Header Button:</strong> Appears automatically when <code>/data/doom/doom</code> is detected.</li>
+          <li><strong>Flicker-Free Launch + Auto LCD Wake:</strong> Clicking <strong>Launch DOOM</strong> stops the <code>start_qt_daemon</code> watchdog so the home screen never flashes over DOOM, wakes the ST7735S LCD out of sleep (<code>sleep_mode=1</code>, <code>display_on=1</code>, <code>bl_gpio=1</code>), and renders live on the Orbic's 128&times;128 screen.</li>
+          <li><strong>Phone Touch Gamepad, Keyboard &amp; Live LCD Mirror:</strong> Mirrors <code>/dev/fb0</code> live into your browser with full touch D-Pad / Fire / Use / Weapons <code>1&ndash;5</code> (or PC <code>WASD</code> + <code>Space</code> + <code>E</code>) over localhost UDP <code>127.0.0.1:6666</code> — no paperclip needed on the Reset pinhole!</li>
+          <li><strong>1-Click Clean Exit:</strong> Tap <strong>Exit DOOM (Restore Rayhunter)</strong> to stop DOOM and bring back EFF Rayhunter + the normal Orbic UI instantly without rebooting.</li>
+        </ol>
+      </div>
     </details>
   </div>
 

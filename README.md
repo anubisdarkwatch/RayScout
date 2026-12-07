@@ -48,33 +48,61 @@ RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/E
 
 ---
 
-## Quick Start: Installing on Your Orbic RC400L (No Linux Skills Needed)
+## Quick Start: Installing on Your Orbic RC400L (Zero Linux • Zero ADB Drivers)
 
 ### Prerequisites
-* An **Orbic RC400L** hotspot already running [**EFF Rayhunter**](https://github.com/EFForg/rayhunter) (with USB ADB / root access enabled).
-* A Windows PC with **ADB** installed (`scoop install adb` or `winget install Google.PlatformTools`).
-* A **data-capable USB-C cable** (some charging-only cables will not detect ADB).
+* An **Orbic RC400L** (stock Verizon/Kajeet or already running [**EFF Rayhunter**](https://github.com/EFForg/rayhunter)).
+* A **Windows, macOS, or Linux** PC (no Linux VM, no WSL, no ADB drivers required — connects directly over USB RNDIS or Orbic Wi-Fi at `192.168.1.1`, with automatic ADB fallback if enabled).
+* A **data-capable USB-C cable** and the Orbic's 8-character Admin Password (shown on the Orbic screen or under the battery).
 
-### Step 1 — Get or Build `RayScout-Installer.exe`
-* **Easiest:** Download `RayScout-Installer.exe` from the **Releases** page (if published), **or**
-* **Build from source** (requires Go 1.22+ via `scoop install go` or `winget install GoLang.Go`):
+### Step 1 — Download `RayScout-Installer`
+* **Easiest:** Open [**anubisdarkwatch.github.io/RayScout**](https://anubisdarkwatch.github.io/RayScout/) (auto-detects your OS) or grab the latest binary from [**GitHub Releases**](https://github.com/anubisdarkwatch/RayScout/releases/latest) (`RayScout-Installer-windows-amd64.exe`, `darwin-arm64`, or `linux-amd64`).
+* **Build from source** (Go 1.22+):
   ```powershell
   git clone https://github.com/anubisdarkwatch/RayScout.git
   cd RayScout
   .\scripts\build-orbic.ps1 -IncludeWindows
   ```
-  This cross-compiles the static ARMv7 Orbic binary and bundles everything (binary, `rules.json`, default config, and boot script) into a single **`dist\RayScout-Installer.exe`**.
 
-### Step 2 — One-Click Flash Over USB
-1. Power on your Orbic RC400L and plug it into your PC via USB-C.
-2. Double-click **`dist\RayScout-Installer.exe`**.
-3. Confirm it shows **`Orbic RC400L detected via USB`** and your root method (`direct`, `rootshell`, or `nc24`).
-4. Choose:
-   * **`[1] Install / Update RayScout on Orbic`** — installs to `/data/rayscout`, opens firewall ports `8090` & `10110`, sets up auto-start on boot, and leaves EFF Rayhunter completely untouched.
-   * **`[2] Temporary Test Run`** — runs until your next reboot without modifying boot scripts.
-5. The installer automatically forwards USB ports and opens **`http://localhost:8090`** in your browser!
+### Step 2 — One-Click Setup Menu
+1. Power on your Orbic RC400L, plug it in via USB-C (wait ~15s for `192.168.1.1`), and run **`RayScout-Installer`**.
+2. Choose what you need:
+   * **`[2] Install / Upgrade EFF Rayhunter on Stock Orbic`** — automatically fetches & runs EFF's official native installer right from Windows/macOS/Linux.
+   * **`[1] Install / Update RayScout on Orbic`** — installs `/data/rayscout`, lets you name each Orbic (`RayScout-Orbic-2`, etc.), sets your **Multi-Orbic Mesh role**, checks `/data` free space, preserves your existing `config.json`, and wires persistent boot auto-start alongside EFF Rayhunter.
+   * **`[4] Switch Cellular Carrier / APN (+ IoT Data Saver Guard)`** — unlock non-Verizon SIMs (**T-Mobile / Tello**, **AT&T**, **Hologram.io**, or any custom APN) with automatic backups!
+3. Open **`http://192.168.1.1:8090`** in your browser!
 
-> **Updating later:** Running option `[1]` again safely upgrades the binary while keeping your existing `/data/rayscout/config.json` (saved WiGLE, WDGWars, and Wardrift credentials).
+---
+
+## Custom Notification Center (Pushover & `ntfy` + Watchlist)
+
+Under **Integrations & Settings → Custom Notification Center**, RayScout supports **Pushover (`pushover.net`)** and **`ntfy` (`ntfy.sh` or self-hosted)** side-by-side alongside Discord, Telegram, and ATAK CoT:
+* **Pushover:** Enter your User Key + App API Token (supports per-Orbic app channels!), optional **Smart Auto Sounds** per threat category (`siren` for IMSI/Rayhunter, `alien` for Flock/Axon ALPR, `bugle` for Wi-Fi attacks, `cosmic` for Watchlist, `falling` for Low Battery), and optional **Emergency Priority (`2`)** to break through Silent / Do Not Disturb on `HIGH` alerts.
+* **`ntfy`:** Paste any `https://ntfy.sh/<topic>` or self-hosted URL + optional **Bearer Token** or `user:pass` Basic Auth; sends category emoji tags, severity priority, and one-tap **Google Maps** links whenever GPS is locked.
+* **Custom Filters & Watchlist:** Toggle notifications across **8 alert categories** (including **Orbic Low Battery %**), set minimum severity & per-device cooldowns, add **Custom Watchlist Triggers** (any MAC, OUI, SSID, BLE name, or keyword with its own label/sound), and verify every channel in 1 click with **Send Test Alert (All Channels)**.
+
+---
+
+## Cellular Carrier / APN Unlock & IoT Data Saver Guard
+
+The stock Orbic RC400L web UI ignores custom APN changes, locking the modem to Verizon/Kajeet profiles. Using option **`[4]`** in `RayScout-Installer` (inspired by [Trevor's Orbic carrier-switching guide](https://gist.github.com/trevormjaymes/45ab8e596bf3a1ba858ef92e6b27909b)):
+1. **Auto-inspects** your inserted SIM (`AT+CIMI`, `AT+COPS?`, `AT+CGDCONT?`) and saves automatic `.bak` backups of `/usrdata/data/qcmap/mobileap_cfg.xml`, `/data/mobileap_cfg.xml`, and original PDP contexts (`/data/rayscout/pdp_backup.txt`).
+2. **Applies verified profiles** cleanly with 3-second AT spacing:
+   * **T-Mobile / Tello / Mint / US Mobile Lightspeed** (`fast.t-mobile.com`)
+   * **AT&T / AT&T Prepaid / Cricket** (`nxtgenphone`)
+   * **Verizon / US Mobile Warp / Visible** (`vzwinternet` + `VZWAPP` + `VZWEMERGENCY`)
+   * **Hologram.io IoT SIM** (`hologram` + Roaming ON) or **Custom APN** (e.g., Telnyx `data00.telnyx`)
+3. **Optional IoT Data Saver Guard (Perfect for Low-Cap / 10 MB Hologram SIMs!):** Adds a persistent `iptables`/`ip6tables` rule (`DROP bridge0 → rmnet+`) plus `127.0.0.1 mobile.vzw.com` in `/etc/hosts`. Phones, laptops, Tab5, T-Deck, and XIAOs on Orbic Wi-Fi burn **0 bytes** of your cellular SIM cap (and Verizon's 30-second balance check is silenced), while **RayScout itself** still sends ~3 KB Pushover/`ntfy` alerts live over LTE!
+
+---
+
+## Bonus Side Quest: Opt-In Orbic RC400L Web UI DOOM Controller 🎮
+
+Built for fun on top of [**dc336/Orbic_RC400L_DOOM**](https://github.com/dc336/Orbic_RC400L_DOOM), RayScout includes a **100% opt-in DOOM Web Controller & Live LCD Mirror** — completely hidden unless `/data/doom/doom` and `/data/doom/doom1.wad` exist on your Orbic (zero boot scripts modified!):
+* **Auto-Detects `/data/doom/`:** When installed, a red **`DOOM`** button appears in the RayScout header.
+* **Automatic Flicker-Free Launch & ST7735S LCD Wake:** Tapping **Launch DOOM** cleanly stops the `start_qt_daemon` watchdog (eliminating home-screen flashing), wakes the Orbic's ST7735S LCD panel out of sleep (`sleep_mode=1`, `display_on=1`, `bl_gpio=1`), and launches DOOM straight onto the 128×128 screen.
+* **Live 128×128 LCD Mirror + Phone Touch & PC Keyboard Gamepad:** Streams live RGB565 frames from `/dev/fb0` (`/api/v1/doom/frame`) right above a touch D-Pad / Fire / Use / Weapon bar (or play with `WASD`/Arrows, `Space` Fire, `E` Use, `Shift` Run, `1`–`5` Weapons) — sending low-latency key events over localhost UDP (`127.0.0.1:6666`) so you never have to poke the Reset pinhole under the battery cover!
+* **1-Click Clean Exit (No Reboot Needed):** Tapping **Exit DOOM (Restore Rayhunter)** stops DOOM and restarts `start_qt_daemon` + `rayhunter_daemon` automatically.
 
 ---
 
