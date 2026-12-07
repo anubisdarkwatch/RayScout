@@ -22,7 +22,7 @@ import (
 var payloadFS embed.FS
 
 const (
-	installerVersion = "v1.1.0"
+	installerVersion = "v1.2.0"
 	defaultOrbicIP   = "192.168.1.1"
 	effLatestAPI     = "https://api.github.com/repos/EFForg/rayhunter/releases/latest"
 )
@@ -90,11 +90,12 @@ func main() {
 		fmt.Println("  [1] Install / Update RayScout on Orbic (Auto-starts on boot - Recommended)")
 		fmt.Println("  [2] Install / Upgrade EFF Rayhunter on Stock Orbic (Zero Linux!)")
 		fmt.Println("  [3] Open Dashboards in Browser (RayScout :8090 & Rayhunter :8080)")
-		fmt.Println("  [4] View Live RayScout Logs (Troubleshooting)")
-		fmt.Println("  [5] Uninstall RayScout (Leaves EFF Rayhunter untouched)")
-		fmt.Println("  [6] Flash ESP32 Companions (XIAO / T-Deck Plus / Tab5 Web Flasher)")
+		fmt.Println("  [4] Switch Cellular Carrier / APN (+ IoT Data Saver Guard)")
+		fmt.Println("  [5] View Live RayScout Logs (Troubleshooting)")
+		fmt.Println("  [6] Uninstall RayScout (Leaves EFF Rayhunter untouched)")
+		fmt.Println("  [7] Flash ESP32 Companions (XIAO / T-Deck Plus / Tab5 Web Flasher)")
 		if adbOK {
-			fmt.Println("  [7] Temporary Test Run via USB ADB (No boot changes)")
+			fmt.Println("  [8] Temporary Test Run via USB ADB (No boot changes)")
 		}
 		fmt.Println("  [R] Rescan Connection    [Q] Quit")
 		fmt.Print("\nSelection > ")
@@ -154,6 +155,36 @@ func main() {
 					fmt.Printf("\n[ERROR] %v\n", err)
 					continue
 				}
+				err = switchCarrierMenu(reader, func(cmd string, timeout time.Duration) (string, error) {
+					return runOrbicShell(effExe, sessionOrbicIP, pw, cmd, timeout)
+				})
+				if err != nil {
+					fmt.Printf("\n[ERROR] Carrier switch failed: %v\n", err)
+				}
+			} else if adbOK {
+				rootMode := detectRootMode(adbPath)
+				if rootMode == "none" {
+					fmt.Println("\n[ERROR] Root shell required for carrier switching (ADB has no uid=0 or /bin/rootshell).")
+					continue
+				}
+				err := switchCarrierMenu(reader, func(cmd string, _ time.Duration) (string, error) {
+					return runRootShell(adbPath, rootMode, cmd)
+				})
+				if err != nil {
+					fmt.Printf("\n[ERROR] Carrier switch failed: %v\n", err)
+				}
+			} else {
+				fmt.Println("\n[!] Plug in your Orbic RC400L first and press [R] to detect it.")
+			}
+
+		case "5":
+			if netSt.AdminReachable || netSt.RHReachable {
+				pw := promptAdminPassword(reader)
+				effExe, err := ensureEFFInstaller()
+				if err != nil {
+					fmt.Printf("\n[ERROR] %v\n", err)
+					continue
+				}
 				fmt.Println("\n--- Last 40 lines of /data/rayscout/rayscout.log ---")
 				out, err := runOrbicShell(effExe, sessionOrbicIP, pw, "tail -n 40 /data/rayscout/rayscout.log 2>/dev/null || echo 'No log file yet.'", 25*time.Second)
 				if err != nil {
@@ -173,7 +204,7 @@ func main() {
 				fmt.Println("\n[!] No Orbic connected yet.")
 			}
 
-		case "5":
+		case "6":
 			if netSt.AdminReachable || netSt.RHReachable {
 				if err := uninstallRayScoutRNDIS(reader, sessionOrbicIP); err != nil {
 					fmt.Printf("\n[ERROR] Uninstall failed: %v\n", err)
@@ -190,13 +221,13 @@ func main() {
 				fmt.Println("\n[!] No Orbic connected yet.")
 			}
 
-		case "6":
+		case "7":
 			url := "https://anubisdarkwatch.github.io/RayScout/"
 			fmt.Printf("\nOpening RayScout Web Flasher in your browser: %s\n", url)
 			fmt.Println("(Use Chrome or Edge to flash XIAO ESP32-S3, Wio-SX1262, T-Deck Plus, or M5Stack Tab5!)")
 			openBrowser(url)
 
-		case "7":
+		case "8":
 			if !adbOK {
 				fmt.Println("Invalid option.")
 				continue
@@ -216,7 +247,7 @@ func main() {
 			return
 
 		default:
-			fmt.Println("Invalid option. Type 1-6, R, or Q and press Enter.")
+			fmt.Println("Invalid option. Type 1-7, R, or Q and press Enter.")
 		}
 	}
 }
