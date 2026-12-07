@@ -81,6 +81,9 @@ func (s *Server) handleDoomStart(w http.ResponseWriter, r *http.Request) {
 killall -9 doom 2>/dev/null || true
 sleep 1
 echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null || true
+echo 0 > /sys/devices/78b6000.spi/spi_master/spi1/spi1.0/sleep_mode 2>/dev/null || true
+echo 1 > /sys/devices/78b6000.spi/spi_master/spi1/spi1.0/display_on 2>/dev/null || true
+echo 1 > /sys/devices/78b6000.spi/spi_master/spi1/spi1.0/bl_gpio 2>/dev/null || true
 cd /data/doom || exit 1
 nohup ./doom -warp 1 1 -skill 2 > /tmp/doom.log 2>&1 </dev/null &
 sleep 1`
