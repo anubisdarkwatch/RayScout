@@ -87,6 +87,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/upload/all", s.handleUploadAll)
 	mux.HandleFunc("/api/v1/rules", s.handleRules)
 	mux.HandleFunc("/api/v1/config", s.handleConfig)
+	mux.HandleFunc("/api/v1/doom/status", s.handleDoomStatus)
+	mux.HandleFunc("/api/v1/doom/start", s.handleDoomStart)
+	mux.HandleFunc("/api/v1/doom/stop", s.handleDoomStop)
+	mux.HandleFunc("/api/v1/doom/key", s.handleDoomKey)
+	mux.HandleFunc("/api/v1/doom/frame", s.handleDoomFrame)
 	return withCORS(mux)
 }
 
@@ -313,7 +318,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]any{
-		"version":      "1.1.0",
+		"version":      "1.2.1",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,

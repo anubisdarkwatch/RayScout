@@ -115,6 +115,15 @@
   .ch-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .ch-badge { font-size: 0.73rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: #0b0f14; color: var(--muted); }
   .ch-badge.on { border-color: var(--ok); color: #86efac; background: #0d2318; }
+  .doom-canvas { width: 256px; height: 256px; max-width: 100%; image-rendering: pixelated; border: 2px solid #991b1b; border-radius: 8px; background: #000; display: block; margin: 10px auto; box-shadow: 0 0 24px rgba(239,68,68,0.28); }
+  .doom-pad { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-top: 10px; user-select: none; -webkit-user-select: none; }
+  .doom-dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 48px); gap: 6px; }
+  .doom-btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-weight: 800; font-size: 0.85rem; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; min-height: 44px; padding: 6px 12px; }
+  .doom-btn:active, .doom-btn.held { background: #0284c7; border-color: #38bdf8; transform: scale(0.96); }
+  .doom-btn.fire { background: #7f1d1d; border-color: #ef4444; color: #fecaca; min-width: 112px; min-height: 58px; font-size: 1rem; }
+  .doom-btn.fire:active, .doom-btn.fire.held { background: #dc2626; }
+  .doom-btn.use { background: #78350f; border-color: #f59e0b; color: #fde68a; min-width: 96px; min-height: 50px; }
+  .doom-weapons { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
   .msg { font-size: 0.82rem; color: var(--ok); margin-left: 6px; }
   .msg.err { color: var(--high); }
   #radarCanvas { width: 100%; height: 420px; background: #080c11; border: 1px solid var(--border); border-radius: 8px; display: block; }
@@ -211,6 +220,53 @@
   </div>
 </div>
 
+<!-- Orbic DOOM Easter Egg Web Controller Modal (only shown when /data/doom/doom is installed) -->
+<div class="modal-bg" id="doomModal" onclick="if(event.target===this) closeDoom()">
+  <div class="modal-box" style="max-width:560px;border-color:#991b1b">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px;flex-wrap:wrap;gap:6px">
+      <strong style="color:#f87171">ORBIC RC400L // DOOM CONTROLLER</strong>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="ch-badge" id="doomStateBadge">Checking...</span>
+        <button onclick="closeDoom()">Close</button>
+      </div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-top:10px">
+      <button class="primary" style="background:#7f1d1d;border-color:#ef4444" onclick="startDoom()">Launch DOOM</button>
+      <button class="green" onclick="stopDoom()">Exit DOOM (Restore Rayhunter)</button>
+      <label class="chk-pill" style="margin:0"><input type="checkbox" id="doomMirrorChk" checked onchange="toggleDoomMirror()"> <span>Mirror Orbic LCD</span></label>
+    </div>
+    <canvas id="doomCanvas" class="doom-canvas" width="128" height="128"></canvas>
+    <div class="doom-pad">
+      <div class="doom-dpad">
+        <button class="doom-btn" data-dkey="sl" title="Strafe Left">SL</button>
+        <button class="doom-btn" data-dkey="up" title="Forward (W / Up)">▲</button>
+        <button class="doom-btn" data-dkey="sr" title="Strafe Right">SR</button>
+        <button class="doom-btn" data-dkey="left" title="Turn Left (A / Left)">◄</button>
+        <button class="doom-btn" data-dkey="run" title="Run (Shift)" style="font-size:0.72rem">RUN</button>
+        <button class="doom-btn" data-dkey="right" title="Turn Right (D / Right)">►</button>
+        <button class="doom-btn" data-dkey="esc" style="font-size:0.72rem">ESC</button>
+        <button class="doom-btn" data-dkey="down" title="Backward (S / Down)">▼</button>
+        <button class="doom-btn" data-dkey="enter" style="font-size:0.72rem">ENT</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:center;flex:1;min-width:150px">
+        <button class="doom-btn fire" data-dkey="fire">FIRE</button>
+        <div style="display:flex;gap:8px">
+          <button class="doom-btn use" data-dkey="use">USE / OPEN</button>
+          <button class="doom-btn" data-dkey="tab" style="font-size:0.74rem">MAP</button>
+        </div>
+      </div>
+    </div>
+    <div class="doom-weapons">
+      <button class="doom-btn" style="min-height:36px;min-width:42px" data-dkey="1">1</button>
+      <button class="doom-btn" style="min-height:36px;min-width:42px" data-dkey="2">2</button>
+      <button class="doom-btn" style="min-height:36px;min-width:42px" data-dkey="3">3</button>
+      <button class="doom-btn" style="min-height:36px;min-width:42px" data-dkey="4">4</button>
+      <button class="doom-btn" style="min-height:36px;min-width:42px" data-dkey="5">5</button>
+    </div>
+    <div style="font-size:0.73rem;color:var(--muted);margin-top:8px;text-align:center">Phone touch gamepad OR PC keyboard: <code>WASD</code> / Arrows = Move • <code>Space</code> = Fire • <code>E</code> = Use • <code>Shift</code> = Run • <code>1–5</code> = Weapons</div>
+  </div>
+</div>
+
 <div class="dash-frame">
 <header>
   <div class="brand-wrap">
@@ -225,6 +281,7 @@
     <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO: Standalone</span></span>
     <span class="pill" id="pillMesh" style="display:none"><span class="dot ok" id="dotMesh"></span><span id="txtMesh">MESH: 0</span></span>
     <span class="pill" id="pillBatt" style="display:none"><span id="txtBatt">Battery: --</span></span>
+    <button onclick="openDoom()" id="btnDoom" style="display:none;border-color:#ef4444;color:#fecaca;background:#450a0a" title="Play DOOM on Orbic LCD">DOOM</button>
     <button onclick="toggleHudMode()" id="btnHud" title="1280x720 Touchscreen / Car / Tablet HUD Mode">HUD Mode</button>
   </div>
 </header>
@@ -1634,7 +1691,140 @@ function dismissSplash() { if (splashDismissed) return; splashDismissed = true; 
   setTimeout(dismissSplash, 1700);
 })();
 
-refreshStatus(); refreshObs(); refreshAlerts();
+// --- Orbic DOOM Easter Egg Web Controller ---
+let doomModalOpen = false;
+let doomFrameTimer = null;
+let doomFrameBusy = false;
+const doomHeldKeys = new Set();
+
+async function checkDoomAvailable() {
+  try {
+    const r = await fetch('/api/v1/doom/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const btn = document.getElementById('btnDoom');
+    if (btn) btn.style.display = d.installed ? 'inline-flex' : 'none';
+    const badge = document.getElementById('doomStateBadge');
+    if (badge) {
+      badge.textContent = d.running ? 'RUNNING' : 'STOPPED';
+      badge.className = 'ch-badge' + (d.running ? ' on' : '');
+    }
+  } catch (e) {}
+}
+
+function sendDoomKey(key, down) {
+  if (down) doomHeldKeys.add(key); else doomHeldKeys.delete(key);
+  fetch('/api/v1/doom/key', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ key, down })
+  }).catch(() => {});
+}
+
+function openDoom() {
+  doomModalOpen = true;
+  document.getElementById('doomModal').classList.add('open');
+  checkDoomAvailable();
+  startDoomMirror();
+}
+
+function closeDoom() {
+  doomModalOpen = false;
+  document.getElementById('doomModal').classList.remove('open');
+  stopDoomMirror();
+  Array.from(doomHeldKeys).forEach(k => sendDoomKey(k, false));
+}
+
+async function startDoom() {
+  setMsg('Launching DOOM on Orbic LCD...');
+  const r = await fetch('/api/v1/doom/start', { method: 'POST' });
+  const d = await r.json();
+  checkDoomAvailable();
+  if (d.ok) { setMsg('DOOM running on Orbic LCD!'); startDoomMirror(); }
+  else setMsg(d.error || 'Failed to start DOOM', true);
+}
+
+async function stopDoom() {
+  setMsg('Stopping DOOM & restoring EFF Rayhunter + Orbic LCD...');
+  stopDoomMirror();
+  await fetch('/api/v1/doom/stop', { method: 'POST' });
+  checkDoomAvailable();
+  setMsg('DOOM exited — EFF Rayhunter & Orbic UI restored!');
+}
+
+function toggleDoomMirror() {
+  if (document.getElementById('doomMirrorChk').checked && doomModalOpen) startDoomMirror();
+  else stopDoomMirror();
+}
+
+function startDoomMirror() {
+  stopDoomMirror();
+  if (!doomModalOpen || !document.getElementById('doomMirrorChk').checked) return;
+  const c = document.getElementById('doomCanvas');
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(128, 128);
+  doomFrameTimer = setInterval(async () => {
+    if (doomFrameBusy || !doomModalOpen) return;
+    doomFrameBusy = true;
+    try {
+      const r = await fetch('/api/v1/doom/frame', { cache: 'no-store' });
+      if (r.ok) {
+        const buf = await r.arrayBuffer();
+        const u16 = new Uint16Array(buf);
+        const px = img.data;
+        const n = Math.min(128 * 128, u16.length);
+        for (let i = 0; i < n; i++) {
+          const v = u16[i];
+          const j = i * 4;
+          px[j]     = ((v >> 11) & 0x1F) * 255 / 31;
+          px[j + 1] = ((v >> 5) & 0x3F) * 255 / 63;
+          px[j + 2] = (v & 0x1F) * 255 / 31;
+          px[j + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+    } catch (e) {}
+    doomFrameBusy = false;
+  }, 90);
+}
+
+function stopDoomMirror() {
+  if (doomFrameTimer) { clearInterval(doomFrameTimer); doomFrameTimer = null; }
+}
+
+document.querySelectorAll('[data-dkey]').forEach(btn => {
+  const k = btn.getAttribute('data-dkey');
+  const press = e => { e.preventDefault(); btn.classList.add('held'); sendDoomKey(k, true); };
+  const release = e => { e.preventDefault(); btn.classList.remove('held'); sendDoomKey(k, false); };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('pointerleave', e => { if (btn.classList.contains('held')) release(e); });
+});
+
+const doomKbMap = {
+  ArrowUp:'up', KeyW:'up', ArrowDown:'down', KeyS:'down',
+  ArrowLeft:'left', KeyA:'left', ArrowRight:'right', KeyD:'right',
+  Space:'fire', ControlLeft:'fire', ControlRight:'fire',
+  KeyE:'use', KeyF:'use', ShiftLeft:'run', ShiftRight:'run',
+  KeyQ:'sl', Comma:'sl', Period:'sr', Enter:'enter', Escape:'esc', Tab:'tab',
+  Digit1:'1', Digit2:'2', Digit3:'3', Digit4:'4', Digit5:'5'
+};
+window.addEventListener('keydown', e => {
+  if (!doomModalOpen) return;
+  const k = doomKbMap[e.code];
+  if (!k) return;
+  e.preventDefault();
+  if (!e.repeat) sendDoomKey(k, true);
+});
+window.addEventListener('keyup', e => {
+  if (!doomModalOpen) return;
+  const k = doomKbMap[e.code];
+  if (!k) return;
+  e.preventDefault();
+  sendDoomKey(k, false);
+});
+
+refreshStatus(); refreshObs(); refreshAlerts(); checkDoomAvailable();
 setInterval(() => {
   refreshStatus(); refreshObs(); refreshAlerts();
   if (activeTab === 'map') refreshMap();
