@@ -25,12 +25,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install PlatformIO and build merged XIAO, T-Deck & Tab5 factory images
+      - name: Install PlatformIO and build merged XIAO, T-Deck, Tab5 & CYD factory images
         run: |
           pip install platformio intelhex
           pio run -d xiao-sensor -e xiao_esp32s3
           pio run -d xiao-sensor -e xiao_esp32s3_sx1262
           pio run -d tdeck-cyberdeck -e tdeck_plus
+          pio run -d cyd-hud -e cyd_32_cap -e cyd_28_e32r28t -e cyd_28_classic -e cyd_24_phantom
           PLATFORMIO_CORE_DIR=/tmp/pio-p4 pio run -d tab5-hud -e m5stack_tab5
 
       - name: Assemble GitHub Pages static site
@@ -42,6 +43,10 @@ jobs:
           cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-sx1262-factory.bin
           cp tdeck-cyberdeck/.pio/build/tdeck_plus/firmware-factory.bin _site/firmware/rayscout-tdeck-plus-factory.bin
           cp tab5-hud/.pio/build/m5stack_tab5/firmware-factory.bin _site/firmware/rayscout-m5stack-tab5-factory.bin
+          cp cyd-hud/.pio/build/cyd_32_cap/firmware-factory.bin _site/firmware/rayscout-cyd-32-cap-factory.bin
+          cp cyd-hud/.pio/build/cyd_28_e32r28t/firmware-factory.bin _site/firmware/rayscout-cyd-28-e32r28t-factory.bin
+          cp cyd-hud/.pio/build/cyd_28_classic/firmware-factory.bin _site/firmware/rayscout-cyd-28-classic-factory.bin
+          cp cyd-hud/.pio/build/cyd_24_phantom/firmware-factory.bin _site/firmware/rayscout-cyd-24-phantom-factory.bin
           ls -lh _site/ _site/firmware/
 
       - uses: actions/configure-pages@v5

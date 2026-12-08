@@ -15,6 +15,7 @@
 #include <math.h>
 
 #include "config.h"
+#include "rayscout_owl_logo.h"
 
 // ============================================================================
 //  RayScout OS v0.7 — CAIRN-Inspired UI for LilyGO T-Deck & T-Deck Plus
@@ -816,9 +817,10 @@ static void drawCairnChrome() {
   g_canvas.drawFastHLine(RAIL_W, TOP_H - 1, 320 - RAIL_W, C_BORDER);
 
   const char *titles[6] = {"RayScout-TDeck", "Alerts", "Nodes & Trackers", "Spectrum & Hunt", "RF Radar", "Quick Panel"};
+  g_canvas.pushImage(RAIL_W + 5, 3, RAYSCOUT_OWL_ICON_SIZE, RAYSCOUT_OWL_ICON_SIZE, (const uint16_t *)RAYSCOUT_OWL_ICON_565);
   g_canvas.setFont(&fonts::Font2);
-  g_canvas.setTextColor(g_scr == SCR_HOME ? C_MUTED : C_TEXT, C_RAIL);
-  g_canvas.setCursor(RAIL_W + 8, 4);
+  g_canvas.setTextColor(g_scr == SCR_HOME ? C_TEAL : C_TEXT, C_RAIL);
+  g_canvas.setCursor(RAIL_W + 27, 4);
   g_canvas.print(g_pagerMode ? "915MHz Pager" : titles[(int)g_scr]);
 
   // Right status cluster: Wi-Fi + GPS sats + Graphical Battery
@@ -1482,17 +1484,14 @@ void setup() {
   applyLights();
   initTouchGT911();
 
-  // RayScout Branded Radar Sweep Boot Splash
-  g_tft.fillScreen(C_BG);
-  g_tft.drawCircle(160, 74, 34, C_TEAL);
-  g_tft.drawCircle(160, 74, 22, C_BORDER);
-  g_tft.drawCircle(160, 74, 11, C_BORDER);
-  g_tft.fillTriangle(160, 74, 160, 42, 188, 58, C_TEAL_BG);
-  g_tft.drawLine(160, 74, 188, 58, C_GREEN);
-  g_tft.fillCircle(160, 74, 4, C_GREEN);
+  // RayScout Official Owl Logo Boot Splash (Full 24-bit JPEG)
+  g_tft.fillScreen(0x0000);
+  int lx = (320 - RAYSCOUT_OWL_SPLASH_SIZE) / 2;
+  int ly = 14;
+  g_tft.drawJpg(RAYSCOUT_OWL_SPLASH_JPG, RAYSCOUT_OWL_SPLASH_JPG_LEN, lx, ly);
+  g_tft.drawRoundRect(lx - 2, ly - 2, RAYSCOUT_OWL_SPLASH_SIZE + 4, RAYSCOUT_OWL_SPLASH_SIZE + 4, 12, C_BORDER);
   g_tft.setTextDatum(MC_DATUM);
-  g_tft.setFont(&fonts::Font4); g_tft.setTextColor(C_TEXT, C_BG); g_tft.drawString("RAYSCOUT", 160, 134);
-  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, C_BG); g_tft.drawString("RF SENTINEL v0.8  //  T-DECK PLUS", 160, 158);
+  g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_TEAL, 0x0000); g_tft.drawString("RF SENTINEL v0.9  //  T-DECK PLUS", 160, 212);
   g_tft.setTextDatum(TL_DATUM);
 
   Serial1.begin(g_gpsBaud, SERIAL_8N1, TDECK_GPS_RX, TDECK_GPS_TX);

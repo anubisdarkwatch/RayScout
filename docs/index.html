@@ -209,6 +209,35 @@
         </esp-web-install-button>
       </div>
     </div>
+
+    <!-- Card 5: Cheap Yellow Display (CYD) & Rabbit-Labs Phantom Family -->
+    <div class="card featured" style="grid-column: 1 / -1; border-color:#ca8a04;box-shadow:0 0 24px rgba(250,204,21,0.12)">
+      <div>
+        <span class="badge" style="background:rgba(250,204,21,0.14);color:#facc15;border:1px solid rgba(250,204,21,0.35)">NEW v1.3 • ~$12 Budget Touch HUD</span>
+        <h2>Cheap Yellow Display (CYD) &amp; Rabbit-Labs Phantom</h2>
+        <ul>
+          <li><strong>Full RayScout OS on $12 Hardware:</strong> Official RayScout Owl splash, 6 touch screens (Home Bento, Alerts, Trackers, Spectrum Waterfall, Polar Radar, Quick Panel)</li>
+          <li><strong>Dual Mode (Orbic Hub OR Standalone Solo):</strong> Streams live EFF Rayhunter Stingray alerts from your Orbic over Wi-Fi—or tap <strong>Solo Mode</strong> to passively scan Wi-Fi &amp; BLE AirTags/Tiles/OpenDroneID with zero Orbic required</li>
+          <li><strong>RGB Threat Beacon + Speaker Chimes:</strong> Onboard RGB LED flashes crimson on Stingray alerts; plug a JST speaker into <code>GPIO26</code> for sonar chimes</li>
+          <li><strong>Built-In 4-Corner Touch Calibration &amp; Flip/Invert:</strong> Calibrate resistive CYDs anytime via <strong>Quick Panel &rarr; Calib</strong> or by <strong>double-tapping the BOOT button</strong> (saved in NVS)</li>
+        </ul>
+        <div style="margin:10px 0 12px">
+          <label for="cydBoardSel" style="display:block;font-size:0.78rem;color:var(--muted);margin-bottom:6px">Select your CYD board revision (check PCB silkscreen):</label>
+          <select id="cydBoardSel" style="width:100%;max-width:460px;padding:10px 12px;background:#0d141d;color:#f1f5f9;border:1px solid #334155;border-radius:8px;font-size:0.86rem">
+            <option value="manifest-cyd-32-cap.json">3.2&Prime; Capacitive CYD — ESP32-2432S032 V1.2 (ST7789 + GT911)</option>
+            <option value="manifest-cyd-28-e32r28t.json">2.8&Prime; ESP32-32E Resistive CYD — E32R28T (ILI9341 + XPT2046 + Batt ADC)</option>
+            <option value="manifest-cyd-28-classic.json">2.8&Prime; Classic CYD — ESP32-2432S028R (ILI9341 + XPT2046)</option>
+            <option value="manifest-cyd-24-phantom.json">2.4&Prime; Rabbit-Labs Phantom — GUITION ESP32-2432S024R (Auto Touch)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <esp-web-install-button id="cydFlashBtn" manifest="manifest-cyd-32-cap.json">
+          <button slot="activate" class="flash-btn" id="cydFlashLabel" style="border-color:#facc15;background:linear-gradient(135deg,#854d0e,#ca8a04)">Flash CYD 3.2&Prime; Capacitive (ESP32-2432S032)</button>
+          <div slot="unsupported" class="unsupported">Your browser does not support Web Serial. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on desktop.</div>
+        </esp-web-install-button>
+      </div>
+    </div>
   </div>
 
   <!-- 3-Step Walkthrough -->
@@ -231,7 +260,8 @@
     <div class="tip-box">
       <strong>Bootloader Tips (if flashing fails to connect):</strong><br>
       &bull; <strong>XIAO ESP32-S3:</strong> Hold <strong>B (BOOT)</strong>, tap <strong>R (RESET)</strong> (or replug USB-C), release <strong>B</strong>, then click Flash.<br>
-      &bull; <strong>LilyGO T-Deck / T-Deck Plus:</strong> Turn side power switch OFF, hold down the <strong>Trackball Center Click</strong> button while flipping power ON, release, then click Flash!
+      &bull; <strong>LilyGO T-Deck / T-Deck Plus:</strong> Turn side power switch OFF, hold down the <strong>Trackball Center Click</strong> button while flipping power ON, release, then click Flash!<br>
+      &bull; <strong>CYD / Rabbit-Labs Phantom:</strong> Uses a standard <code>CH340</code> USB-C port (auto-flashes cleanly; if needed, hold <strong>BOOT</strong> while tapping <strong>RST</strong>). Double-tap <strong>BOOT</strong> anytime after flashing to run the 4-corner resistive touch calibration!
     </div>
   </div>
 
@@ -270,7 +300,7 @@
   <div class="card featured" style="border-color:#1f5135;box-shadow:0 0 28px rgba(34,197,94,0.12)">
     <div>
       <span class="badge lora">Core Hub • Zero Linux • Zero ADB Drivers</span>
-      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.2.1)</h2>
+      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.3.0)</h2>
       <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
         Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM, no terminal commands, and no ADB drivers</strong>:
       </p>
@@ -362,6 +392,22 @@
     hint.textContent = 'Open this page on Windows, macOS, or Linux (Chrome/Edge) to flash your Orbic or ESP32.';
     btnWin.classList.add('dl-btn-rec');
   }
+})();
+(function bindCydSelector() {
+  const sel = document.getElementById('cydBoardSel');
+  const btn = document.getElementById('cydFlashBtn');
+  const lbl = document.getElementById('cydFlashLabel');
+  if (!sel || !btn || !lbl) return;
+  const labels = {
+    'manifest-cyd-32-cap.json': 'Flash CYD 3.2\u2033 Capacitive (ESP32-2432S032)',
+    'manifest-cyd-28-e32r28t.json': 'Flash CYD 2.8\u2033 E32R28T (ESP32-32E Resistive)',
+    'manifest-cyd-28-classic.json': 'Flash CYD 2.8\u2033 Classic (ESP32-2432S028R)',
+    'manifest-cyd-24-phantom.json': 'Flash 2.4\u2033 Rabbit-Labs Phantom (ESP32-2432S024R)'
+  };
+  sel.addEventListener('change', () => {
+    btn.setAttribute('manifest', sel.value);
+    lbl.textContent = labels[sel.value] || 'Flash Selected CYD';
+  });
 })();
 </script>
 </body>

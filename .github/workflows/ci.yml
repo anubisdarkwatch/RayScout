@@ -46,3 +46,6 @@ jobs:
       - name: Build LilyGO T-Deck Plus Cyberdeck firmware
         working-directory: tdeck-cyberdeck
         run: pio run -e tdeck_plus
+      - name: Build Cheap Yellow Display (CYD) & Rabbit-Labs Phantom firmware
+        working-directory: cyd-hud
+        run: pio run -e cyd_32_cap -e cyd_28_e32r28t -e cyd_28_classic -e cyd_24_phantom

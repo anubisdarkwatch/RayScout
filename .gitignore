@@ -8,4 +8,6 @@ tab5-hud/.pio/
 tab5-hud/include/secrets.h
 tdeck-cyberdeck/.pio/
 tdeck-cyberdeck/include/secrets.h
+cyd-hud/.pio/
+cyd-hud/include/secrets.h
 *.exe

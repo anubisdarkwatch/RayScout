@@ -10,6 +10,7 @@
 #include <math.h>
 
 #include "config.h"
+#include "rayscout_owl_logo.h"
 
 // ============================================================================
 //  RayScout OS v0.7 — CAIRN-Inspired HD Touch UI for M5Stack Tab5 (1280x720)
@@ -457,10 +458,13 @@ static void drawCairnChrome(int W, int H, int railW, int topH) {
   g_canvas.fillRect(railW, 0, W - railW, topH, C_RAIL);
   g_canvas.drawFastHLine(railW, topH - 1, W - railW, C_BORDER);
   const char *titles[6] = {"RayScout-Tab5", "Alerts", "Nodes & Trackers", "Spectrum & Geiger", "RF Radar", "Quick Panel"};
+  int iconY = (topH - RAYSCOUT_OWL_ICON_SIZE) / 2;
+  int iconX = railW + (hd ? 16 : 6);
+  g_canvas.pushImage(iconX, iconY, RAYSCOUT_OWL_ICON_SIZE, RAYSCOUT_OWL_ICON_SIZE, (const uint16_t *)RAYSCOUT_OWL_ICON_565);
   g_canvas.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2));
-  g_canvas.setTextColor(g_scr == SCR_HOME ? C_MUTED : C_TEXT, C_RAIL);
+  g_canvas.setTextColor(g_scr == SCR_HOME ? C_TEAL : C_TEXT, C_RAIL);
   g_canvas.setTextDatum(ML_DATUM);
-  g_canvas.drawString(titles[(int)g_scr], railW + (hd ? 24 : 8), topH / 2);
+  g_canvas.drawString(titles[(int)g_scr], iconX + RAYSCOUT_OWL_ICON_SIZE + (hd ? 14 : 6), topH / 2);
 
   // Right status cluster with graphical battery cell
   int rx = W - (hd ? 20 : 8);
@@ -1161,21 +1165,15 @@ void setup() {
 
   int W = M5.Display.width(), H = M5.Display.height();
   bool hd = (W >= 800);
-  // RayScout Branded Radar Sweep Boot Splash
-  int r0 = hd ? 92 : 34;
-  int cyS = H / 2 - (hd ? 74 : 28);
-  M5.Display.fillScreen(C_BG);
-  M5.Display.drawCircle(W/2, cyS, r0, C_TEAL);
-  M5.Display.drawCircle(W/2, cyS, r0 * 2 / 3, C_BORDER);
-  M5.Display.drawCircle(W/2, cyS, r0 / 3, C_BORDER);
-  M5.Display.fillTriangle(W/2, cyS, W/2, cyS - r0 + 4, W/2 + r0 * 8 / 10, cyS - r0 / 2, C_TEAL_BG);
-  M5.Display.drawLine(W/2, cyS, W/2 + r0 * 8 / 10, cyS - r0 / 2, C_GREEN);
-  M5.Display.fillCircle(W/2, cyS, hd ? 10 : 4, C_GREEN);
+  // RayScout Official Owl Logo Boot Splash (Full 24-bit JPEG)
+  M5.Display.fillScreen(0x0000);
+  int lx = (W - RAYSCOUT_OWL_SPLASH_SIZE) / 2;
+  int ly = H / 2 - RAYSCOUT_OWL_SPLASH_SIZE / 2 - (hd ? 34 : 16);
+  M5.Display.drawJpg(RAYSCOUT_OWL_SPLASH_JPG, RAYSCOUT_OWL_SPLASH_JPG_LEN, lx, ly);
+  M5.Display.drawRoundRect(lx - 3, ly - 3, RAYSCOUT_OWL_SPLASH_SIZE + 6, RAYSCOUT_OWL_SPLASH_SIZE + 6, 16, C_BORDER);
   M5.Display.setTextDatum(MC_DATUM);
-  M5.Display.setFont(pickFont(hd, &fonts::DejaVu40, &fonts::Font4));
-  M5.Display.setTextColor(C_TEXT, C_BG); M5.Display.drawString("RAYSCOUT", W / 2, H / 2 + (hd ? 56 : 24));
   M5.Display.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font0));
-  M5.Display.setTextColor(C_TEAL, C_BG); M5.Display.drawString("RF SENTINEL v0.8  //  " + g_ssid, W / 2, H / 2 + (hd ? 106 : 46));
+  M5.Display.setTextColor(C_TEAL, 0x0000); M5.Display.drawString("RF SENTINEL v0.9  //  " + g_ssid, W / 2, ly + RAYSCOUT_OWL_SPLASH_SIZE + (hd ? 40 : 18));
   M5.Display.setTextDatum(TL_DATUM);
 
   delay(800);

@@ -1,0 +1,16 @@
+{
+  "name": "RayScout — CYD 3.2\" Capacitive (ESP32-2432S032)",
+  "version": "1.3.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "firmware/rayscout-cyd-32-cap-factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

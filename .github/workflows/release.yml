@@ -45,17 +45,22 @@ jobs:
           CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-linux-amd64 ./cmd/installer
           CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../dist/RayScout-Installer-darwin-arm64 ./cmd/installer
 
-      - name: Build pre-compiled XIAO, Wio-SX1262, T-Deck Plus & M5Stack Tab5 binaries
+      - name: Build pre-compiled XIAO, Wio-SX1262, T-Deck Plus, M5Stack Tab5 & CYD binaries
         run: |
           pip install platformio intelhex
           pio run -d xiao-sensor -e xiao_esp32s3
           pio run -d xiao-sensor -e xiao_esp32s3_sx1262
           pio run -d tdeck-cyberdeck -e tdeck_plus
+          pio run -d cyd-hud -e cyd_32_cap -e cyd_28_e32r28t -e cyd_28_classic -e cyd_24_phantom
           PLATFORMIO_CORE_DIR=/tmp/pio-p4 pio run -d tab5-hud -e m5stack_tab5
           cp xiao-sensor/.pio/build/xiao_esp32s3/firmware-factory.bin dist/rayscout-xiao-esp32s3-factory.bin
           cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin dist/rayscout-xiao-esp32s3-sx1262-factory.bin
           cp tdeck-cyberdeck/.pio/build/tdeck_plus/firmware-factory.bin dist/rayscout-tdeck-plus-factory.bin
           cp tab5-hud/.pio/build/m5stack_tab5/firmware-factory.bin dist/rayscout-m5stack-tab5-factory.bin
+          cp cyd-hud/.pio/build/cyd_32_cap/firmware-factory.bin dist/rayscout-cyd-32-cap-factory.bin
+          cp cyd-hud/.pio/build/cyd_28_e32r28t/firmware-factory.bin dist/rayscout-cyd-28-e32r28t-factory.bin
+          cp cyd-hud/.pio/build/cyd_28_classic/firmware-factory.bin dist/rayscout-cyd-28-classic-factory.bin
+          cp cyd-hud/.pio/build/cyd_24_phantom/firmware-factory.bin dist/rayscout-cyd-24-phantom-factory.bin
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -70,4 +75,8 @@ jobs:
             dist/rayscout-xiao-esp32s3-sx1262-factory.bin
             dist/rayscout-tdeck-plus-factory.bin
             dist/rayscout-m5stack-tab5-factory.bin
+            dist/rayscout-cyd-32-cap-factory.bin
+            dist/rayscout-cyd-28-e32r28t-factory.bin
+            dist/rayscout-cyd-28-classic-factory.bin
+            dist/rayscout-cyd-24-phantom-factory.bin
             hardware/3d-print/orbic-xiao-mount.stl

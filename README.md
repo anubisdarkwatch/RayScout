@@ -5,7 +5,7 @@
 <h1 align="center">RayScout</h1>
 
 <p align="center">
-  <a href="https://anubisdarkwatch.github.io/RayScout/"><strong>⚡ Open One-Click XIAO ESP32-S3 Web Flasher</strong></a> &nbsp;•&nbsp;
+  <a href="https://anubisdarkwatch.github.io/RayScout/"><strong>⚡ Open One-Click ESP32 / T-Deck / CYD Web Flasher</strong></a> &nbsp;•&nbsp;
   <a href="https://github.com/anubisdarkwatch/RayScout/releases/latest"><strong>📦 Download Orbic One-Click Installer</strong></a>
 </p>
 
@@ -23,7 +23,8 @@ RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/E
 | **+ BLE & Probe Companion** | **Seeed XIAO ESP32-S3** *(Multi-XIAO supported)* | Adds **BLE 5.0 scanning** (zero-noise **Apple AirTag/FindMy Continuity `0x12/0x19`** filtering + **Tracker Proximity Trend Panel**, BLE `0xFFFA` OpenDroneID capture, GATT UUIDs), **2.4 GHz Wi-Fi Probe Request Profiler** + **deauth flood detection**, **no-code `RayScout-Setup` captive portal** (Wi-Fi + Multi-XIAO role selector), **auto-detect 0.96" I2C SSD1306 OLED Pocket HUD** (`GPIO5/6`), **LED + piezo buzzer**, and optional **UART GPS** (`GPIO43/44`). |
 | **+ Sub-GHz LoRa Relay** | **Seeed Wio-SX1262 + XIAO ESP32-S3** | Everything above **plus** **915 MHz LoRa off-grid alert relaying**, passive **Meshtastic header decoding**, **Wi-Fi OTA firmware updates**, and an optional standalone **Pocket LoRa Alert Pager** role (second Wio-SX1262 + OLED buzzes in your pocket when your car Orbic detects a threat!). |
 | **+ Pocket Cyberdeck + LoRa + GPS** | **LilyGO T-Deck / T-Deck Plus** | **All-in-one handheld sensor + color HUD** (`tdeck-cyberdeck/`, 1-click Web Flasher!): feeds **BLE 5.0 + AirTags + 915 MHz SX1262 LoRa + auto-baud built-in GPS** into the Orbic, renders a live 2.8" IPS **EFF Rayhunter Sentinel / Radar / Trackers / Geiger** HUD with **QWERTY keyboard + trackball**, and toggles to an **Off-Grid 915 MHz LoRa Pager** (`P`)! |
-| **+ 5" Tactical Touchscreen HUD** | **M5Stack Tab5 (1280×720)** *(or CoreS3 / Tablet)* | Dedicated `M5Unified` 720p touchscreen HUD (`tab5-hud/`) with live **EFF Rayhunter Sentinel bar**, concentric **RF Radar**, **Tracker list**, and **1W Speaker Geiger Counter Foxhunt** mode! Any tablet/Pi can also use **`http://192.168.1.1:8090/?hud=1`**. |
+| **+ 5" Tactical Touchscreen HUD** | **M5Stack Tab5 (1280×720)** *(or CoreS3 / Tablet)* | Dedicated `M5Unified` 720p touchscreen HUD (`tab5-hud/`) with official **RayScout Owl splash**, live **EFF Rayhunter Sentinel bar**, concentric **RF Radar**, **Tracker list**, and **1W Speaker Geiger Counter Foxhunt** mode! Any tablet/Pi can also use **`http://192.168.1.1:8090/?hud=1`**. |
+| **+ ~$12 Budget Touch HUD** | **Cheap Yellow Display (CYD) & 2.4" Rabbit-Labs Phantom** | Full 6-screen RayScout OS touch HUD (`cyd-hud/`, 1-click Web Flasher!) for **3.2" Capacitive (`ESP32-2432S032`)**, **2.8" `E32R28T`**, **2.8" Classic (`ESP32-2432S028R`)**, and **2.4" Rabbit-Labs Phantom (`GUITION ESP32-2432S024R`)**. Works linked to your Orbic Hub **or** in **Standalone Solo Mode** (passive Wi-Fi + BLE AirTag/Tile/OpenDroneID scanning), with **RGB threat beacon LED**, **GPIO26 speaker chimes**, **CYD battery monitoring**, and **4-corner resistive touch calibration** (double-tap `BOOT`). |
 | **+ 3D-Printable Rig Mount** | **PETG / PLA+** (`hardware/3d-print/`) | Parametric snap-fit piggyback cradle (`orbic-xiao-mount.stl` & `.scad`) that clips a XIAO ESP32-S3 / Wio-SX1262 + optional 0.96" OLED cleanly onto your Orbic RC400L with zero supports. |
 
 ```text

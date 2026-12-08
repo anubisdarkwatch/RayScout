@@ -1,0 +1,16 @@
+{
+  "name": "RayScout — 2.4\" Rabbit-Labs Phantom (ESP32-2432S024R)",
+  "version": "1.3.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "firmware/rayscout-cyd-24-phantom-factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}
