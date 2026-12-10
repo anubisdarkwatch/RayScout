@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,31 @@ func WriteFramebuffer(c *Canvas, startY int) error {
 		return err
 	}
 	return nil
+}
+
+// ReadOrbicBattery reads live millivolt battery telemetry directly from the Orbic RC400L
+// kernel charger driver (/sys/kernel/chg_info/voltage_battery) so the LCD shows smooth 1%..100%
+// progress instead of EFF Rayhunter's coarse 25% bar steps (0/25/50/75/100).
+// Returns (pct, plugged, ok). If not running on an Orbic kernel, ok is false.
+func ReadOrbicBattery() (pct int, plugged bool, ok bool) {
+	raw, err := os.ReadFile("/sys/kernel/chg_info/voltage_battery")
+	if err != nil {
+		return -1, false, false
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) == 0 {
+		return -1, false, false
+	}
+	mv, err := strconv.Atoi(fields[0])
+	if err != nil || mv < 2500 || mv > 4600 {
+		return -1, false, false
+	}
+	if b, err := os.ReadFile("/sys/class/power_supply/usb/online"); err == nil {
+		plugged = strings.TrimSpace(string(b)) == "1"
+	} else if b, err := os.ReadFile("/sys/kernel/chg_info/chg_en"); err == nil {
+		plugged = strings.TrimSpace(string(b)) == "1"
+	}
+	return liIonMillivoltsToPct(mv), plugged, true
 }
 
 // ReadHotspotCredentials reads the Orbic RC400L's active Wi-Fi SSID & passphrase

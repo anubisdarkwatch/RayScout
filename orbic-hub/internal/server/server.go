@@ -328,12 +328,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	rhStatus := s.rayhunter.Status()
+	if pct, plugged, ok := lcd.ReadOrbicBattery(); ok {
+		rhStatus.BatteryLevel = pct
+		rhStatus.BatteryPlugged = plugged
+	}
 	var lcdStatus any
 	if s.lcd != nil {
 		lcdStatus = s.lcd.Status()
 	}
 	resp := map[string]any{
-		"version":      "1.3.3",
+		"version":      "1.3.4",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -344,7 +349,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"companion":    s.engine.CompanionStatus(),
 		"companions":   s.engine.Companions(),
 		"mesh_peers":   s.engine.MeshPeers(),
-		"rayhunter":    s.rayhunter.Status(),
+		"rayhunter":    rhStatus,
 		"current_cell": currentCell,
 		"lcd":          lcdStatus,
 		"integrations": map[string]bool{

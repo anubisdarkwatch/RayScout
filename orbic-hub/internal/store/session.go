@@ -15,9 +15,10 @@ import (
 )
 
 type journalRecord struct {
-	Kind  string             `json:"k"` // "obs" or "alert"
+	Kind  string             `json:"k"` // "obs", "alert", or "ack"
 	Obs   *model.Observation `json:"o,omitempty"`
 	Alert *model.Alert       `json:"a,omitempty"`
+	AckID string             `json:"ack_id,omitempty"`
 }
 
 // SessionStore persists observations and alerts as crash-safe append-only NDJSON
@@ -159,6 +160,19 @@ func (s *SessionStore) AppendAlert(a model.Alert) {
 	s.writeLocked(journalRecord{Kind: "alert", Alert: &a})
 }
 
+// AppendAck persists an alert acknowledgment so acked alerts stay cleared across restarts/reboots.
+func (s *SessionStore) AppendAck(alertID string) {
+	if s == nil || alertID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file == nil {
+		return
+	}
+	s.writeLocked(journalRecord{Kind: "ack", AckID: alertID})
+}
+
 func (s *SessionStore) writeLocked(rec journalRecord) {
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -184,6 +198,7 @@ func (s *SessionStore) Load(sessionID string) ([]model.Observation, []model.Aler
 
 	obsMap := make(map[string]*model.Observation)
 	var alerts []model.Alert
+	ackedIDs := make(map[string]bool)
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 512*1024)
@@ -232,6 +247,18 @@ func (s *SessionStore) Load(sessionID string) ([]model.Observation, []model.Aler
 			if rec.Alert != nil {
 				alerts = append(alerts, *rec.Alert)
 			}
+		case "ack":
+			if rec.AckID != "" {
+				ackedIDs[rec.AckID] = true
+			}
+		}
+	}
+
+	if len(ackedIDs) > 0 {
+		for i := range alerts {
+			if ackedIDs[alerts[i].ID] {
+				alerts[i].Acked = true
+			}
 		}
 	}
 
@@ -264,6 +291,7 @@ func (s *SessionStore) LoadReplay(sessionID string) (model.SessionReplay, error)
 
 	obsMap := make(map[string]*model.Observation)
 	var alerts []model.Alert
+	ackedIDs := make(map[string]bool)
 	var track []model.GPSFix
 
 	sc := bufio.NewScanner(f)
@@ -315,6 +343,18 @@ func (s *SessionStore) LoadReplay(sessionID string) (model.SessionReplay, error)
 		case "alert":
 			if rec.Alert != nil {
 				alerts = append(alerts, *rec.Alert)
+			}
+		case "ack":
+			if rec.AckID != "" {
+				ackedIDs[rec.AckID] = true
+			}
+		}
+	}
+
+	if len(ackedIDs) > 0 {
+		for i := range alerts {
+			if ackedIDs[alerts[i].ID] {
+				alerts[i].Acked = true
 			}
 		}
 	}

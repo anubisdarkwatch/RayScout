@@ -895,17 +895,24 @@ func (e *Engine) Alerts() []model.Alert {
 	return cp
 }
 
-// AckAlert marks an alert as acknowledged.
+// AckAlert marks an alert as acknowledged and persists the ack to the session journal.
 func (e *Engine) AckAlert(id string) bool {
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	var sess *store.SessionStore
+	found := false
 	for i := range e.alerts {
 		if e.alerts[i].ID == id {
 			e.alerts[i].Acked = true
-			return true
+			found = true
+			sess = e.sessStore
+			break
 		}
 	}
-	return false
+	e.mu.Unlock()
+	if found && sess != nil {
+		sess.AppendAck(id)
+	}
+	return found
 }
 
 // CompanionStatus returns the most recently active XIAO node (for backward compatibility).

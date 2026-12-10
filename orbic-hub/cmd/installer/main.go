@@ -22,7 +22,7 @@ import (
 var payloadFS embed.FS
 
 const (
-	installerVersion = "v1.3.3"
+	installerVersion = "v1.3.4"
 	defaultOrbicIP   = "192.168.1.1"
 	effLatestAPI     = "https://api.github.com/repos/EFForg/rayhunter/releases/latest"
 )

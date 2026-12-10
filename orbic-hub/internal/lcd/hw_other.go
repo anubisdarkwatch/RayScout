@@ -29,6 +29,11 @@ func WriteFramebuffer(c *Canvas, startY int) error {
 	return nil
 }
 
+// ReadOrbicBattery returns ok=false on non-Linux hosts so callers use Rayhunter's reported battery.
+func ReadOrbicBattery() (pct int, plugged bool, ok bool) {
+	return -1, false, false
+}
+
 // ReadHotspotCredentials returns sample credentials on non-Linux desktop preview hosts.
 func ReadHotspotCredentials() (ssid, pass string) {
 	return "RayScout-DemoAP", "demo-pass"

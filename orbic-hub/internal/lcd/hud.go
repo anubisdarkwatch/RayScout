@@ -257,22 +257,40 @@ func (h *HUD) HandleHardwareKey(code uint16, longPress bool) {
 
 	if longPress && code != keyCodePower {
 		// Long-press on Menu: execute context action for the active screen.
+		log.Printf("lcd: long-press action on screen=%s", h.screen.Name())
 		switch h.screen {
-		case ScreenAlerts:
+		case ScreenAlerts, ScreenStatus:
 			snap := h.fetchSnapshotLocked()
 			list := selectDisplayAlerts(snap.Alerts)
 			ackFn := h.onAckAlert
 			if len(list) > 0 && ackFn != nil {
 				idx := h.alertIndex % len(list)
+				if h.screen == ScreenStatus {
+					idx = 0
+				}
 				targetID := list[idx].ID
 				h.mu.Unlock()
 				acked := ackFn(targetID)
 				h.mu.Lock()
 				if acked {
+					log.Printf("lcd: acknowledged alert %s", targetID)
 					h.toastText = "ALERT ACKED"
 					h.toastUntil = time.Now().Add(1500 * time.Millisecond)
 					h.alertIndex = 0
 				}
+				WakeDisplay()
+				h.renderLocked(HasFramebuffer())
+				h.mu.Unlock()
+				return
+			}
+			// On Status with 0 open alerts, long-press Menu puts LCD to stealth sleep.
+			if h.screen == ScreenStatus {
+				h.asleep = true
+				h.mu.Unlock()
+				if HasFramebuffer() {
+					SleepDisplay()
+				}
+				return
 			}
 			WakeDisplay()
 			h.renderLocked(HasFramebuffer())
@@ -662,7 +680,44 @@ func (h *HUD) fetchSnapshotLocked() Snapshot {
 	} else {
 		h.toastText = ""
 	}
+	// Prefer live Orbic kernel millivolt battery readout over coarse 25% steps when available.
+	if pct, plugged, ok := ReadOrbicBattery(); ok {
+		snap.BatteryPct = pct
+		snap.BatteryPlugged = plugged
+	}
 	return snap
+}
+
+// liIonMillivoltsToPct maps a single-cell Li-Ion battery voltage (mV) to a smooth 0..100% estimate.
+func liIonMillivoltsToPct(mv int) int {
+	type pt struct{ mv, pct int }
+	curve := []pt{
+		{3300, 0},
+		{3500, 8},
+		{3600, 16},
+		{3680, 28},
+		{3730, 40},
+		{3780, 52},
+		{3840, 64},
+		{3920, 76},
+		{4020, 88},
+		{4120, 96},
+		{4180, 100},
+	}
+	if mv <= curve[0].mv {
+		return 0
+	}
+	last := curve[len(curve)-1]
+	if mv >= last.mv {
+		return 100
+	}
+	for i := 1; i < len(curve); i++ {
+		if mv <= curve[i].mv {
+			p0, p1 := curve[i-1], curve[i]
+			return p0.pct + (mv-p0.mv)*(p1.pct-p0.pct)/(p1.mv-p0.mv)
+		}
+	}
+	return 100
 }
 
 func (h *HUD) renderLocked(writeHW bool) {
