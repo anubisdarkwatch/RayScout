@@ -32,6 +32,7 @@ type Config struct {
 	// Native Orbic RC400L 128x128 LCD HUD (/dev/fb0)
 	LCDHudEnabled       bool `json:"lcd_hud_enabled"`
 	LCDCoexistRayhunter bool `json:"lcd_coexist_rayhunter"` // Preserve top 16px for EFF Rayhunter bar
+	LCDHidePassword     bool `json:"lcd_hide_password"`     // Mask Wi-Fi/Admin password on Screen 5 (Video Mode)
 	LCDAutoCycleS       int  `json:"lcd_auto_cycle_s"`      // Optional auto-rotate interval in seconds (0 = button/manual)
 	LCDIdleSleepS       int  `json:"lcd_idle_sleep_s"`      // Optional battery-only idle sleep in seconds (0 = always on)
 
@@ -105,6 +106,7 @@ func Default() *Config {
 		RayhunterForwardGPS:  true,
 		LCDHudEnabled:        true,
 		LCDCoexistRayhunter:  true,
+		LCDHidePassword:      false,
 		LCDAutoCycleS:        0,
 		LCDIdleSleepS:        0,
 		CoMovingMinCells:     3,

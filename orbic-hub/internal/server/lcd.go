@@ -30,6 +30,7 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Enabled          *bool `json:"enabled"`
 		CoexistRayhunter *bool `json:"coexist_rayhunter"`
+		HidePassword     *bool `json:"hide_password"`
 		AutoCycleSec     *int  `json:"auto_cycle_s"`
 		IdleSleepSec     *int  `json:"idle_sleep_s"`
 	}
@@ -45,6 +46,9 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 		if req.CoexistRayhunter != nil {
 			c.LCDCoexistRayhunter = *req.CoexistRayhunter
 		}
+		if req.HidePassword != nil {
+			c.LCDHidePassword = *req.HidePassword
+		}
 		if req.AutoCycleSec != nil && *req.AutoCycleSec >= 0 && *req.AutoCycleSec <= 300 {
 			c.LCDAutoCycleS = *req.AutoCycleSec
 		}
@@ -58,6 +62,9 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 
 	if req.CoexistRayhunter != nil {
 		s.lcd.SetCoexistRayhunter(*req.CoexistRayhunter)
+	}
+	if req.HidePassword != nil {
+		s.lcd.SetHidePassword(*req.HidePassword)
 	}
 	if req.AutoCycleSec != nil {
 		s.lcd.SetAutoCycleSec(*req.AutoCycleSec)

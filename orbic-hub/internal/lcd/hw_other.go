@@ -26,5 +26,10 @@ func WriteFramebuffer(c *Canvas, startY int) error {
 	return nil
 }
 
+// ReadHotspotCredentials returns sample credentials on non-Linux desktop preview hosts.
+func ReadHotspotCredentials() (ssid, pass string) {
+	return "RayScout-DemoAP", "demo-pass"
+}
+
 // ListenButtons is a no-op on non-Linux hosts.
 func ListenButtons(ctx context.Context, onKey func(code uint16)) {}

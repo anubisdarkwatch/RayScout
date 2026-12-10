@@ -18,6 +18,7 @@ type StatusInfo struct {
 	PausedForDoom    bool      `json:"paused_for_doom"`
 	Asleep           bool      `json:"asleep"`
 	CoexistRayhunter bool      `json:"coexist_rayhunter"`
+	HidePassword     bool      `json:"hide_password"`
 	AutoCycleSec     int       `json:"auto_cycle_s"`
 	IdleSleepSec     int       `json:"idle_sleep_s"`
 	Screen           ScreenID  `json:"screen"`
@@ -36,6 +37,7 @@ type HUD struct {
 	pausedForDoom    bool
 	asleep           bool
 	coexistRayhunter bool
+	hidePassword     bool
 	autoCycleSec     int
 	idleSleepSec     int
 	screen           ScreenID
@@ -48,11 +50,14 @@ type HUD struct {
 	lastKeyCode      uint16
 	lastRender       time.Time
 	clearTopOnce     bool
+	cachedSSID       string
+	cachedPass       string
+	lastCredRead     time.Time
 	wakeCh           chan struct{}
 }
 
 // NewHUD constructs an Orbic LCD HUD controller.
-func NewHUD(enabled, coexistRayhunter bool, autoCycleSec, idleSleepSec int, provider func() Snapshot) *HUD {
+func NewHUD(enabled, coexistRayhunter, hidePassword bool, autoCycleSec, idleSleepSec int, provider func() Snapshot) *HUD {
 	if autoCycleSec < 0 {
 		autoCycleSec = 0
 	}
@@ -64,6 +69,7 @@ func NewHUD(enabled, coexistRayhunter bool, autoCycleSec, idleSleepSec int, prov
 		provider:         provider,
 		enabled:          enabled,
 		coexistRayhunter: coexistRayhunter,
+		hidePassword:     hidePassword,
 		autoCycleSec:     autoCycleSec,
 		idleSleepSec:     idleSleepSec,
 		screen:           ScreenStatus,
@@ -271,6 +277,8 @@ func (h *HUD) advanceScreenInteractiveLocked(snap Snapshot) {
 	case ScreenAlerts:
 		h.screen = ScreenNode
 	case ScreenNode:
+		h.screen = ScreenWiFi
+	case ScreenWiFi:
 		h.screen = ScreenSplash
 		h.splashUntil = time.Time{} // Stay on Owl Splash until next button press or HIGH alert
 	default:
@@ -316,6 +324,14 @@ func (h *HUD) SetCoexistRayhunter(coexist bool) {
 	h.mu.Lock()
 	h.coexistRayhunter = coexist
 	h.clearTopOnce = true
+	h.mu.Unlock()
+	h.signal()
+}
+
+// SetHidePassword toggles masking the Orbic Wi-Fi/Admin password on Screen 5 (Video/Privacy Mode).
+func (h *HUD) SetHidePassword(hide bool) {
+	h.mu.Lock()
+	h.hidePassword = hide
 	h.mu.Unlock()
 	h.signal()
 }
@@ -419,13 +435,15 @@ func (h *HUD) PrevScreen() {
 	h.lastActivityAt = now
 	switch h.screen {
 	case ScreenSplash:
-		h.screen = ScreenNode
+		h.screen = ScreenWiFi
 	case ScreenStatus:
 		h.screen = ScreenSplash
 	case ScreenAlerts:
 		h.screen = ScreenStatus
 	case ScreenNode:
 		h.screen = ScreenAlerts
+	case ScreenWiFi:
+		h.screen = ScreenNode
 	default:
 		h.screen = ScreenStatus
 	}
@@ -492,6 +510,7 @@ func (h *HUD) Status() StatusInfo {
 		PausedForDoom:    h.pausedForDoom,
 		Asleep:           h.asleep,
 		CoexistRayhunter: h.coexistRayhunter,
+		HidePassword:     h.hidePassword,
 		AutoCycleSec:     h.autoCycleSec,
 		IdleSleepSec:     h.idleSleepSec,
 		Screen:           h.screen,
@@ -519,8 +538,17 @@ func (h *HUD) fetchSnapshotLocked() Snapshot {
 	if h.provider != nil {
 		snap = h.provider()
 	}
+	if snap.HotspotSSID == "" && snap.HotspotPass == "" {
+		if h.lastCredRead.IsZero() || time.Since(h.lastCredRead) > 15*time.Second {
+			h.cachedSSID, h.cachedPass = ReadHotspotCredentials()
+			h.lastCredRead = time.Now()
+		}
+		snap.HotspotSSID = h.cachedSSID
+		snap.HotspotPass = h.cachedPass
+	}
 	snap.AlertIndex = h.alertIndex
 	snap.CoexistRayhunter = h.coexistRayhunter
+	snap.HidePassword = h.hidePassword
 	return snap
 }
 

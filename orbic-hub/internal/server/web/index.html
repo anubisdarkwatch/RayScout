@@ -239,11 +239,13 @@
       <button id="btnLcdS1" onclick="lcdScreenAction({screen:1})">2: Status</button>
       <button id="btnLcdS2" onclick="lcdScreenAction({screen:2})">3: Alerts</button>
       <button id="btnLcdS3" onclick="lcdScreenAction({screen:3})">4: Node</button>
+      <button id="btnLcdS4" onclick="lcdScreenAction({screen:4})">5: Wi-Fi</button>
       <button onclick="lcdScreenAction({action:'next'})">Next</button>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-bottom:10px">
       <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdEnableChk" onchange="saveLcdOptions()"> <span>LCD HUD On</span></label>
       <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdCoexistChk" onchange="saveLcdOptions()"> <span>Keep Rayhunter Top Bar</span></label>
+      <label class="chk-pill" style="margin:0" title="Masks Wi-Fi/Admin password on Screen 5 when filming videos"><input type="checkbox" id="lcdHidePwChk" onchange="saveLcdOptions()"> <span>Hide Pass (Video)</span></label>
       <select id="lcdCycleSel" onchange="saveLcdOptions()" style="padding:5px 8px;border-radius:6px;background:#0f172a;color:var(--text);border:1px solid var(--border)">
         <option value="0">Cycle: Manual</option>
         <option value="8">Cycle: 8s</option>
@@ -1879,6 +1881,7 @@ function updateLcdUI(st) {
   const lbl = document.getElementById('lcdScreenLbl');
   const enChk = document.getElementById('lcdEnableChk');
   const coChk = document.getElementById('lcdCoexistChk');
+  const pwChk = document.getElementById('lcdHidePwChk');
   const cycSel = document.getElementById('lcdCycleSel');
   const slpSel = document.getElementById('lcdSleepSel');
   if (badge) {
@@ -1902,9 +1905,10 @@ function updateLcdUI(st) {
   }
   if (enChk) enChk.checked = !!st.enabled;
   if (coChk) coChk.checked = !!st.coexist_rayhunter;
+  if (pwChk) pwChk.checked = !!st.hide_password;
   if (cycSel) cycSel.value = String(st.auto_cycle_s || 0);
   if (slpSel) slpSel.value = String(st.idle_sleep_s || 0);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const b = document.getElementById('btnLcdS' + i);
     if (b) b.className = (st.screen === i) ? 'active' : '';
   }
@@ -1920,12 +1924,13 @@ async function refreshLcdStatus() {
 async function saveLcdOptions() {
   const enabled = document.getElementById('lcdEnableChk').checked;
   const coexist_rayhunter = document.getElementById('lcdCoexistChk').checked;
+  const hide_password = document.getElementById('lcdHidePwChk').checked;
   const auto_cycle_s = parseInt(document.getElementById('lcdCycleSel').value, 10) || 0;
   const idle_sleep_s = parseInt(document.getElementById('lcdSleepSel').value, 10) || 0;
   try {
     const r = await fetch('/api/v1/lcd/toggle', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ enabled, coexist_rayhunter, auto_cycle_s, idle_sleep_s })
+      body: JSON.stringify({ enabled, coexist_rayhunter, hide_password, auto_cycle_s, idle_sleep_s })
     });
     if (r.ok) {
       const d = await r.json();

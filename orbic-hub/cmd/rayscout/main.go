@@ -23,7 +23,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.3.1"
+const version = "1.3.2"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -136,7 +136,7 @@ func main() {
 
 	// Start native Orbic RC400L 128x128 RGB565 LCD HUD (/dev/fb0 + physical Menu button).
 	// On desktop/demo hosts without /dev/fb0, this still renders live frames for the Web UI preview.
-	lcdHUD := lcd.NewHUD(snap.LCDHudEnabled, snap.LCDCoexistRayhunter, snap.LCDAutoCycleS, snap.LCDIdleSleepS, func() lcd.Snapshot {
+	lcdHUD := lcd.NewHUD(snap.LCDHudEnabled, snap.LCDCoexistRayhunter, snap.LCDHidePassword, snap.LCDAutoCycleS, snap.LCDIdleSleepS, func() lcd.Snapshot {
 		curCfg := cfg.Snapshot()
 		stats := engine.Stats()
 		alerts := engine.Alerts()

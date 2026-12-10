@@ -116,7 +116,7 @@ func TestLopakaStatusAlertsAndNodeScreens(t *testing.T) {
 
 func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 	var alerts []model.Alert
-	hud := NewHUD(true, true, 0, 0, func() Snapshot {
+	hud := NewHUD(true, true, false, 0, 0, func() Snapshot {
 		return Snapshot{
 			NodeName: "RayScout-Orbic4",
 			WiFi:     12,
@@ -137,7 +137,7 @@ func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 		t.Fatalf("expected ScreenStatus after Menu press, got %v", hud.Status().Screen)
 	}
 
-	// Next press goes to Alerts, then Node, then Owl Splash, then wraps back to Status.
+	// Next press goes to Alerts, then Node, then Wi-Fi & Access, then Owl Splash, then wraps to Status.
 	hud.HandleHardwareKey(139)
 	if hud.Status().Screen != ScreenAlerts {
 		t.Fatalf("expected ScreenAlerts, got %v", hud.Status().Screen)
@@ -147,8 +147,12 @@ func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 		t.Fatalf("expected ScreenNode, got %v", hud.Status().Screen)
 	}
 	hud.HandleHardwareKey(139)
+	if hud.Status().Screen != ScreenWiFi {
+		t.Fatalf("expected ScreenWiFi in 5-screen cycle, got %v", hud.Status().Screen)
+	}
+	hud.HandleHardwareKey(139)
 	if hud.Status().Screen != ScreenSplash {
-		t.Fatalf("expected ScreenSplash in 4-screen cycle, got %v", hud.Status().Screen)
+		t.Fatalf("expected ScreenSplash in 5-screen cycle, got %v", hud.Status().Screen)
 	}
 	hud.HandleHardwareKey(139)
 	if hud.Status().Screen != ScreenStatus {
@@ -220,6 +224,8 @@ func TestExportPreviewGrid(t *testing.T) {
 		GPSValid:         true,
 		RayhunterOK:      true,
 		QMDLBytes:        19 * 1024 * 1024,
+		HotspotSSID:      "Orbic-RC400L-8A12",
+		HotspotPass:      "a1b2c3d4",
 		CoexistRayhunter: true,
 	}
 	alertSnap := snap
@@ -239,6 +245,7 @@ func TestExportPreviewGrid(t *testing.T) {
 		{ScreenStatus, snap},
 		{ScreenAlerts, alertSnap},
 		{ScreenNode, snap},
+		{ScreenWiFi, snap},
 	}
 
 	scale := 2

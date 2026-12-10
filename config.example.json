@@ -12,6 +12,7 @@
   "rayhunter_forward_gps": true,
   "lcd_hud_enabled": true,
   "lcd_coexist_rayhunter": true,
+  "lcd_hide_password": false,
   "lcd_auto_cycle_s": 0,
   "lcd_idle_sleep_s": 0,
   "comoving_min_cells": 3,

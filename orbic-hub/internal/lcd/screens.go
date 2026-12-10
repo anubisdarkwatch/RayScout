@@ -15,9 +15,10 @@ const (
 	ScreenStatus ScreenID = 1 // Screen 2: Tactical Status Banner + Wi-Fi/BLE/Cell tiles + ALR/BAT bar
 	ScreenAlerts ScreenID = 2 // Screen 3: Active Alert Detail Card (auto-pops on HIGH alert)
 	ScreenNode   ScreenID = 3 // Screen 4: Node / LTE Carrier / Mesh / GPS / Battery / QMDL
+	ScreenWiFi   ScreenID = 4 // Screen 5: Orbic Wi-Fi SSID, Password / Admin & Dashboard IP
 )
 
-const ScreenCount = 4
+const ScreenCount = 5
 
 // Name returns a human-friendly screen label for API/UI status.
 func (id ScreenID) Name() string {
@@ -30,6 +31,8 @@ func (id ScreenID) Name() string {
 		return "Alerts"
 	case ScreenNode:
 		return "Node Info"
+	case ScreenWiFi:
+		return "Wi-Fi & Access"
 	default:
 		return "Unknown"
 	}
@@ -55,6 +58,9 @@ type Snapshot struct {
 	RayhunterWarnings int
 	RayhunterHigh     int
 	QMDLBytes         int64
+	HotspotSSID       string
+	HotspotPass       string
+	HidePassword      bool
 	CoexistRayhunter  bool
 }
 
@@ -69,6 +75,8 @@ func RenderScreen(c *Canvas, screen ScreenID, s Snapshot) {
 		renderAlerts(c, s)
 	case ScreenNode:
 		renderNode(c, s)
+	case ScreenWiFi:
+		renderWiFi(c, s)
 	default:
 		renderStatus(c, s)
 	}
@@ -110,10 +118,10 @@ func drawTopBar(c *Canvas, s Snapshot) {
 }
 
 func drawPageDots(c *Canvas, active ScreenID) {
-	// 4 sleek bottom page bars (Status, Alerts, Node, Owl) centered at y=120.
-	order := []ScreenID{ScreenStatus, ScreenAlerts, ScreenNode, ScreenSplash}
-	dotW := 12
-	gap := 5
+	// 5 sleek bottom page bars (Status, Alerts, Node, Wi-Fi, Owl) centered at y=120.
+	order := []ScreenID{ScreenStatus, ScreenAlerts, ScreenNode, ScreenWiFi, ScreenSplash}
+	dotW := 10
+	gap := 4
 	totalW := len(order)*dotW + (len(order)-1)*gap
 	startX := (Width - totalW) / 2
 	for i, sc := range order {
@@ -127,6 +135,15 @@ func drawPageDots(c *Canvas, active ScreenID) {
 		}
 		c.FillRect(startX+i*(dotW+gap), y, dotW, h, col)
 	}
+}
+
+// drawKeyIcon draws a tiny 9x7 pixel key glyph.
+func drawKeyIcon(c *Canvas, x, y int, col uint16) {
+	c.DrawRect(x, y+1, 4, 5, col)
+	c.DrawHLine(x+4, y+3, 5, col)
+	c.SetPixel(x+6, y+4, col)
+	c.SetPixel(x+8, y+4, col)
+	c.SetPixel(x+8, y+5, col)
 }
 
 // drawBatteryIcon draws a crisp 15x9 pixel battery gauge with color-coded fill bar.
@@ -490,6 +507,53 @@ func renderNode(c *Canvas, s Snapshot) {
 	c.DrawStringCenteredIn(qmdlStr, 66, 97, 56, ColCyan, 1)
 
 	drawPageDots(c, ScreenNode)
+}
+
+// renderWiFi renders Screen 5:
+//
+//	[y=17..33]  WIFI & ACCESS Header Pill (with key icon)
+//	[y=37..61]  SSID Card
+//	[y=65..89]  PASS / ADMIN Card (respects HidePassword privacy mode)
+//	[y=93..112] Dashboard URL bar (192.168.1.1:8090)
+func renderWiFi(c *Canvas, s Snapshot) {
+	c.Fill(ColBlack)
+	drawTopBar(c, s)
+
+	// 1. Header Pill
+	c.DrawCard(5, 17, 118, 17, ColCyanDark, ColCyan)
+	hdr := "WIFI & ACCESS"
+	tw := MeasureString(hdr, 1)
+	sx := 5 + (118-(12+tw))/2
+	drawKeyIcon(c, sx, 22, ColCyan)
+	c.DrawString(hdr, sx+12, 22, ColWhite, 1)
+
+	// 2. SSID Card
+	c.DrawCard(5, 38, 118, 23, ColCard, ColBorder)
+	c.DrawStringCenteredIn("WIFI SSID", 5, 41, 118, ColDim, 1)
+	ssid := cleanASCII(strings.TrimSpace(s.HotspotSSID))
+	if ssid == "" {
+		ssid = "(Unavailable)"
+	}
+	c.DrawStringCenteredIn(ssid, 5, 51, 118, ColWhite, 1)
+
+	// 3. Password / Admin Card
+	c.DrawCard(5, 65, 118, 24, ColCard, ColBorder)
+	c.DrawStringCenteredIn("PASS / ADMIN", 5, 68, 118, ColCyan, 1)
+	if s.HidePassword {
+		c.DrawStringCenteredIn("******** (HIDDEN)", 5, 78, 118, ColAmber, 1)
+	} else {
+		pw := cleanASCII(strings.TrimSpace(s.HotspotPass))
+		if pw == "" {
+			pw = "(Check Web UI)"
+		}
+		c.DrawStringCenteredIn(pw, 5, 78, 118, ColGreen, 1)
+	}
+
+	// 4. Dashboard IP Footer
+	c.DrawCard(5, 93, 118, 19, ColCardAlt, ColBorder)
+	c.DrawStringCenteredIn("192.168.1.1:8090", 5, 99, 118, ColCyan, 1)
+
+	drawPageDots(c, ScreenWiFi)
 }
 
 func selectDisplayAlerts(all []model.Alert) []model.Alert {

@@ -3,12 +3,14 @@
 package lcd
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 	"unsafe"
 )
@@ -84,6 +86,39 @@ func WriteFramebuffer(c *Canvas, startY int) error {
 		return err
 	}
 	return nil
+}
+
+// ReadHotspotCredentials reads the Orbic RC400L's active Wi-Fi SSID & passphrase
+// directly from hostapd config (/tmp/hostapd_wlan0.conf or /data/misc/wifi/hostapd.conf).
+func ReadHotspotCredentials() (ssid, pass string) {
+	paths := []string{
+		"/tmp/hostapd_wlan0.conf",
+		"/data/misc/wifi/hostapd.conf",
+		"/etc/hostapd.conf",
+	}
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if ssid == "" && strings.HasPrefix(line, "ssid=") {
+				ssid = strings.TrimSpace(strings.TrimPrefix(line, "ssid="))
+			} else if pass == "" && strings.HasPrefix(line, "wpa_passphrase=") {
+				pass = strings.TrimSpace(strings.TrimPrefix(line, "wpa_passphrase="))
+			}
+		}
+		_ = f.Close()
+		if ssid != "" && pass != "" {
+			return ssid, pass
+		}
+	}
+	return ssid, pass
 }
 
 // ListenButtons watches Linux /dev/input/event0..7 for hardware button presses (EV_KEY value=1).

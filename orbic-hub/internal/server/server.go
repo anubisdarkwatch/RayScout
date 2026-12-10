@@ -333,7 +333,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		lcdStatus = s.lcd.Status()
 	}
 	resp := map[string]any{
-		"version":      "1.3.1",
+		"version":      "1.3.2",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -915,6 +915,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"rayhunter_forward_gps":   snap.RayhunterForwardGPS,
 			"lcd_hud_enabled":         snap.LCDHudEnabled,
 			"lcd_coexist_rayhunter":   snap.LCDCoexistRayhunter,
+			"lcd_hide_password":       snap.LCDHidePassword,
 			"lcd_auto_cycle_s":        snap.LCDAutoCycleS,
 			"lcd_idle_sleep_s":        snap.LCDIdleSleepS,
 			"comoving_min_cells":      snap.CoMovingMinCells,
@@ -989,6 +990,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			RayhunterForwardGPS  *bool    `json:"rayhunter_forward_gps"`
 			LCDHudEnabled        *bool    `json:"lcd_hud_enabled"`
 			LCDCoexistRayhunter  *bool    `json:"lcd_coexist_rayhunter"`
+			LCDHidePassword      *bool    `json:"lcd_hide_password"`
 			LCDAutoCycleS        *int     `json:"lcd_auto_cycle_s"`
 			LCDIdleSleepS        *int     `json:"lcd_idle_sleep_s"`
 		}
@@ -1111,6 +1113,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if patch.LCDCoexistRayhunter != nil {
 				c.LCDCoexistRayhunter = *patch.LCDCoexistRayhunter
 			}
+			if patch.LCDHidePassword != nil {
+				c.LCDHidePassword = *patch.LCDHidePassword
+			}
 			if patch.LCDAutoCycleS != nil && *patch.LCDAutoCycleS >= 0 && *patch.LCDAutoCycleS <= 300 {
 				c.LCDAutoCycleS = *patch.LCDAutoCycleS
 			}
@@ -1121,6 +1126,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		if s.lcd != nil {
 			if patch.LCDCoexistRayhunter != nil {
 				s.lcd.SetCoexistRayhunter(*patch.LCDCoexistRayhunter)
+			}
+			if patch.LCDHidePassword != nil {
+				s.lcd.SetHidePassword(*patch.LCDHidePassword)
 			}
 			if patch.LCDAutoCycleS != nil {
 				s.lcd.SetAutoCycleSec(*patch.LCDAutoCycleS)
