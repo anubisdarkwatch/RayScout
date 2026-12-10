@@ -431,15 +431,16 @@ func renderAlerts(c *Canvas, s Snapshot) {
 		c.DrawStringCenteredIn(line2, 5, 73, 118, ColWhite, 1)
 	}
 
-	// 3. Footer Meta Pill (Time + Alert Counter)
+	// 3. Footer Meta Pill (Time + HOLD:ACK cue + Alert Counter)
 	c.DrawCard(5, 92, 118, 20, ColCardAlt, ColBorder)
 	ts := "--:--"
 	if !al.Timestamp.IsZero() {
 		ts = al.Timestamp.Local().Format("15:04")
 	}
-	c.DrawString(ts, 12, 98, ColCyan, 1)
-	cntStr := fmt.Sprintf("#%d of %d", idx+1, len(list))
-	c.DrawString(cntStr, 116-MeasureString(cntStr, 1), 98, ColWhite, 1)
+	c.DrawString(ts, 9, 98, ColCyan, 1)
+	c.DrawString("HOLD:ACK", 43, 98, ColDim, 1)
+	cntStr := fmt.Sprintf("%d/%d", idx+1, len(list))
+	c.DrawString(cntStr, 119-MeasureString(cntStr, 1), 98, ColWhite, 1)
 
 	drawPageDots(c, ScreenAlerts)
 }

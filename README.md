@@ -75,6 +75,28 @@ RayScout runs cleanly side-by-side with [**EFF Rayhunter**](https://github.com/E
 
 ---
 
+## Native Orbic RC400L 128×128 On-Device LCD HUD (Coexists With EFF Rayhunter)
+
+RayScout renders a pure-Go, zero-dependency **5-screen Tactical Cyber-HUD** straight onto the Orbic RC400L's built-in `128×128` RGB565 LCD (`/dev/fb0`) — stopping only the stock hotspot menu while **leaving EFF Rayhunter untouched** (with its live green/red indicator strip preserved cleanly across the top edge!):
+
+1. **Owl Splash** — Metallic RayScout Owl Logo framed by cyan tactical corner brackets on boot.
+2. **Main Status** — Color-coded threat banner (`ALL CLEAR` green / `WARN ALERT` amber / `HIGH ALERT` red), 3 live metric tiles (**Wi-Fi / BLE / Cell**), open alert count, and a live smooth **millivolt battery gauge** (with USB charging bolt).
+3. **Active Alerts** — Auto-pops on any new `HIGH` or EFF Rayhunter cellular warning with category header, 2-line wrapped alert title, timestamp, and `HOLD:ACK` cue. Acknowledged alerts persist across restarts and reboots.
+4. **Node Info** — Node name, 4-bar cellular signal icon + live carrier (`LTE: ...`), active Mesh peer count, GPS fix status, live battery gauge, and EFF Rayhunter QMDL capture size.
+5. **Wi-Fi & Access** — Reads your Orbic's live hotspot SSID & Wi-Fi/Admin password (`/tmp/hostapd_wlan0.conf`) plus `192.168.1.1:8090`, with a **Hide Pass (Video Privacy Mode)** toggle for filming!
+
+### On-Device 2-Button Controls & Web UI Mirror
+
+| Orbic Button | Press | Action |
+| :--- | :--- | :--- |
+| **Menu** (top/side) | Short press | **Next screen** (`Status → Alerts → Node → Wi-Fi → Owl`) / step forward through alerts |
+| **Power** (front) | Short press | **Previous screen** / step backward through alerts (or wake LCD if asleep) |
+| **Menu** (top/side) | **Hold (~0.8s)** | **Alerts / Status (with open alert):** Acknowledge alert (`ALERT ACKED`)<br>**Wi-Fi & Access:** Toggle Hide / Show Password (Video Privacy Mode)<br>**Status (clear) / Node / Owl:** Instant backlight-only stealth LCD sleep |
+
+Click the **`Orbic LCD`** button in the Web UI (`http://192.168.1.1:8090`) anytime for a live `128×128` screen mirror, remote screen controls, **Keep Rayhunter Top Bar** toggle, optional auto-cycle & battery idle-sleep timers, or to toggle the HUD **OFF** and restore the stock Orbic menu in 1 click.
+
+---
+
 ## Custom Notification Center (Pushover & `ntfy` + Watchlist)
 
 Under **Integrations & Settings → Custom Notification Center**, RayScout supports **Pushover (`pushover.net`)** and **`ntfy` (`ntfy.sh` or self-hosted)** side-by-side alongside Discord, Telegram, and ATAK CoT:
