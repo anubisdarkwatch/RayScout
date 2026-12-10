@@ -116,6 +116,7 @@
   .ch-badge { font-size: 0.73rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: #0b0f14; color: var(--muted); }
   .ch-badge.on { border-color: var(--ok); color: #86efac; background: #0d2318; }
   .doom-canvas { width: 256px; height: 256px; max-width: 100%; image-rendering: pixelated; border: 2px solid #991b1b; border-radius: 8px; background: #000; display: block; margin: 10px auto; box-shadow: 0 0 24px rgba(239,68,68,0.28); }
+  .lcd-canvas { width: 256px; height: 256px; max-width: 100%; image-rendering: pixelated; border: 2px solid #0284c7; border-radius: 10px; background: #000; display: block; margin: 10px auto; box-shadow: 0 0 24px rgba(56,189,248,0.3); }
   .doom-pad { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-top: 10px; user-select: none; -webkit-user-select: none; }
   .doom-dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 48px); gap: 6px; }
   .doom-btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-weight: 800; font-size: 0.85rem; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; min-height: 44px; padding: 6px 12px; }
@@ -220,6 +221,48 @@
   </div>
 </div>
 
+<!-- Native Orbic RC400L 128x128 LCD HUD Modal -->
+<div class="modal-bg" id="lcdModal" onclick="if(event.target===this) closeLcdModal()">
+  <div class="modal-box" style="max-width:480px;border-color:rgba(56,189,248,0.65)">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:8px">
+      <strong style="color:var(--accent)">ORBIC RC400L // NATIVE LCD HUD</strong>
+      <div style="display:flex;gap:6px;align-items:center">
+        <span class="ch-badge" id="lcdStateBadge">Checking...</span>
+        <button onclick="closeLcdModal()">Close</button>
+      </div>
+    </div>
+    <canvas id="lcdCanvas" class="lcd-canvas" width="128" height="128"></canvas>
+    <div style="text-align:center;font-size:0.78rem;color:var(--muted);margin-bottom:10px" id="lcdScreenLbl">Screen: --</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:10px">
+      <button onclick="lcdScreenAction({action:'prev'})">Prev</button>
+      <button id="btnLcdS0" onclick="lcdScreenAction({screen:0})">1: Owl</button>
+      <button id="btnLcdS1" onclick="lcdScreenAction({screen:1})">2: Status</button>
+      <button id="btnLcdS2" onclick="lcdScreenAction({screen:2})">3: Alerts</button>
+      <button id="btnLcdS3" onclick="lcdScreenAction({screen:3})">4: Node</button>
+      <button onclick="lcdScreenAction({action:'next'})">Next</button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin-bottom:10px">
+      <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdEnableChk" onchange="saveLcdOptions()"> <span>LCD HUD On</span></label>
+      <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdCoexistChk" onchange="saveLcdOptions()"> <span>Keep Rayhunter Top Bar</span></label>
+      <select id="lcdCycleSel" onchange="saveLcdOptions()" style="padding:5px 8px;border-radius:6px;background:#0f172a;color:var(--text);border:1px solid var(--border)">
+        <option value="0">Cycle: Manual</option>
+        <option value="8">Cycle: 8s</option>
+        <option value="15">Cycle: 15s</option>
+        <option value="30">Cycle: 30s</option>
+      </select>
+      <select id="lcdSleepSel" onchange="saveLcdOptions()" style="padding:5px 8px;border-radius:6px;background:#0f172a;color:var(--text);border:1px solid var(--border)" title="Battery-only idle sleep (stays awake on USB power)">
+        <option value="0">Sleep (Batt): Always On</option>
+        <option value="30">Sleep (Batt): 30s</option>
+        <option value="60">Sleep (Batt): 60s</option>
+        <option value="120">Sleep (Batt): 2m</option>
+        <option value="300">Sleep (Batt): 5m</option>
+      </select>
+      <button class="primary" onclick="lcdScreenAction({action:'wake'})">Wake LCD</button>
+    </div>
+    <div style="font-size:0.73rem;color:var(--muted);text-align:center">Press the Orbic physical <strong>Menu</strong> button to cycle screens • Auto-pops <strong>Screen 3</strong> on HIGH / Stingray alerts • Turn OFF to restore stock Orbic UI.</div>
+  </div>
+</div>
+
 <!-- Orbic DOOM Easter Egg Web Controller Modal (only shown when /data/doom/doom is installed) -->
 <div class="modal-bg" id="doomModal" onclick="if(event.target===this) closeDoom()">
   <div class="modal-box" style="max-width:560px;border-color:#991b1b">
@@ -281,6 +324,7 @@
     <span class="pill"><span class="dot" id="dotS3"></span><span id="txtS3">XIAO: Standalone</span></span>
     <span class="pill" id="pillMesh" style="display:none"><span class="dot ok" id="dotMesh"></span><span id="txtMesh">MESH: 0</span></span>
     <span class="pill" id="pillBatt" style="display:none"><span id="txtBatt">Battery: --</span></span>
+    <button onclick="openLcdModal()" id="btnLcd" style="border-color:#0284c7;color:#bae6fd;background:#0c2336" title="Orbic 128x128 Native LCD HUD Preview & Controls">Orbic LCD</button>
     <button onclick="openDoom()" id="btnDoom" style="display:none;border-color:#ef4444;color:#fecaca;background:#450a0a" title="Play DOOM on Orbic LCD">DOOM</button>
     <button onclick="toggleHudMode()" id="btnHud" title="1280x720 Touchscreen / Car / Tablet HUD Mode">HUD Mode</button>
   </div>
@@ -1823,6 +1867,134 @@ window.addEventListener('keyup', e => {
   e.preventDefault();
   sendDoomKey(k, false);
 });
+
+// --- Native Orbic RC400L 128x128 LCD HUD Modal ---
+let lcdModalOpen = false;
+let lcdFrameTimer = null;
+let lcdFrameBusy = false;
+
+function updateLcdUI(st) {
+  if (!st) return;
+  const badge = document.getElementById('lcdStateBadge');
+  const lbl = document.getElementById('lcdScreenLbl');
+  const enChk = document.getElementById('lcdEnableChk');
+  const coChk = document.getElementById('lcdCoexistChk');
+  const cycSel = document.getElementById('lcdCycleSel');
+  const slpSel = document.getElementById('lcdSleepSel');
+  if (badge) {
+    if (st.paused_for_doom) {
+      badge.textContent = 'PAUSED (DOOM)';
+      badge.className = 'ch-badge';
+    } else if (st.asleep) {
+      badge.textContent = 'ASLEEP (BATT)';
+      badge.className = 'ch-badge';
+    } else if (st.enabled) {
+      badge.textContent = st.available ? 'LIVE (/dev/fb0)' : 'PREVIEW (DEMO)';
+      badge.className = 'ch-badge on';
+    } else {
+      badge.textContent = 'OFF (STOCK UI)';
+      badge.className = 'ch-badge';
+    }
+  }
+  if (lbl) {
+    const extra = st.last_key_code ? (' • Last HW Key: ' + st.last_key_code) : '';
+    lbl.textContent = 'Active Screen: ' + (st.screen_name || '--') + extra;
+  }
+  if (enChk) enChk.checked = !!st.enabled;
+  if (coChk) coChk.checked = !!st.coexist_rayhunter;
+  if (cycSel) cycSel.value = String(st.auto_cycle_s || 0);
+  if (slpSel) slpSel.value = String(st.idle_sleep_s || 0);
+  for (let i = 0; i < 4; i++) {
+    const b = document.getElementById('btnLcdS' + i);
+    if (b) b.className = (st.screen === i) ? 'active' : '';
+  }
+}
+
+async function refreshLcdStatus() {
+  try {
+    const r = await fetch('/api/v1/lcd/status', { cache: 'no-store' });
+    if (r.ok) updateLcdUI(await r.json());
+  } catch (e) {}
+}
+
+async function saveLcdOptions() {
+  const enabled = document.getElementById('lcdEnableChk').checked;
+  const coexist_rayhunter = document.getElementById('lcdCoexistChk').checked;
+  const auto_cycle_s = parseInt(document.getElementById('lcdCycleSel').value, 10) || 0;
+  const idle_sleep_s = parseInt(document.getElementById('lcdSleepSel').value, 10) || 0;
+  try {
+    const r = await fetch('/api/v1/lcd/toggle', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ enabled, coexist_rayhunter, auto_cycle_s, idle_sleep_s })
+    });
+    if (r.ok) {
+      const d = await r.json();
+      updateLcdUI(d.status);
+      fetchLcdFrameOnce();
+      setMsg(enabled ? 'Orbic Native LCD HUD enabled' : 'Orbic LCD HUD disabled (stock UI restored)');
+    }
+  } catch (e) { setMsg('Failed to update LCD HUD settings', true); }
+}
+
+async function lcdScreenAction(payload) {
+  try {
+    const r = await fetch('/api/v1/lcd/screen', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (r.ok) {
+      const d = await r.json();
+      updateLcdUI(d.status);
+      fetchLcdFrameOnce();
+    }
+  } catch (e) {}
+}
+
+async function fetchLcdFrameOnce() {
+  if (lcdFrameBusy || !lcdModalOpen) return;
+  lcdFrameBusy = true;
+  try {
+    const r = await fetch('/api/v1/lcd/frame', { cache: 'no-store' });
+    if (r.ok) {
+      const buf = await r.arrayBuffer();
+      const u16 = new Uint16Array(buf);
+      const c = document.getElementById('lcdCanvas');
+      const ctx = c.getContext('2d');
+      const img = ctx.createImageData(128, 128);
+      const px = img.data;
+      const n = Math.min(128 * 128, u16.length);
+      for (let i = 0; i < n; i++) {
+        const v = u16[i];
+        const j = i * 4;
+        px[j]     = ((v >> 11) & 0x1F) * 255 / 31;
+        px[j + 1] = ((v >> 5) & 0x3F) * 255 / 63;
+        px[j + 2] = (v & 0x1F) * 255 / 31;
+        px[j + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+  } catch (e) {}
+  lcdFrameBusy = false;
+}
+
+function openLcdModal() {
+  lcdModalOpen = true;
+  document.getElementById('lcdModal').classList.add('open');
+  refreshLcdStatus();
+  fetchLcdFrameOnce();
+  if (lcdFrameTimer) clearInterval(lcdFrameTimer);
+  lcdFrameTimer = setInterval(() => {
+    if (!lcdModalOpen) return;
+    fetchLcdFrameOnce();
+    refreshLcdStatus();
+  }, 800);
+}
+
+function closeLcdModal() {
+  lcdModalOpen = false;
+  document.getElementById('lcdModal').classList.remove('open');
+  if (lcdFrameTimer) { clearInterval(lcdFrameTimer); lcdFrameTimer = null; }
+}
 
 refreshStatus(); refreshObs(); refreshAlerts(); checkDoomAvailable();
 setInterval(() => {

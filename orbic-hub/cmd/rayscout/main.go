@@ -15,6 +15,7 @@ import (
 	"rayscout/internal/collectors"
 	"rayscout/internal/config"
 	"rayscout/internal/detect"
+	"rayscout/internal/lcd"
 	"rayscout/internal/mesh"
 	"rayscout/internal/model"
 	"rayscout/internal/oui"
@@ -22,7 +23,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.2.1"
+const version = "1.3.1"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -132,6 +133,91 @@ func main() {
 	go peerSync.Run(ctx)
 
 	srv := server.New(cfg, *cfgPath, engine, gpsMgr, rhBridge, sessStore, *demoMode)
+
+	// Start native Orbic RC400L 128x128 RGB565 LCD HUD (/dev/fb0 + physical Menu button).
+	// On desktop/demo hosts without /dev/fb0, this still renders live frames for the Web UI preview.
+	lcdHUD := lcd.NewHUD(snap.LCDHudEnabled, snap.LCDCoexistRayhunter, snap.LCDAutoCycleS, snap.LCDIdleSleepS, func() lcd.Snapshot {
+		curCfg := cfg.Snapshot()
+		stats := engine.Stats()
+		alerts := engine.Alerts()
+		rh := rhBridge.Status()
+		gpsFix := gpsMgr.Current()
+
+		var maxSev model.Severity
+		for _, a := range alerts {
+			if a.Acked {
+				continue
+			}
+			if a.Severity == model.SeverityHigh {
+				maxSev = model.SeverityHigh
+				break
+			}
+			if a.Severity == model.SeverityWarn && maxSev != model.SeverityHigh {
+				maxSev = model.SeverityWarn
+			}
+			if maxSev == "" {
+				maxSev = a.Severity
+			}
+		}
+
+		var carrier, tech string
+		var latestCell *model.Observation
+		for _, rt := range []string{"LTE", "NR", "WCDMA", "GSM"} {
+			if list := engine.Observations(rt, 1); len(list) > 0 {
+				if latestCell == nil || list[0].LastSeen.After(latestCell.LastSeen) {
+					cp := list[0]
+					latestCell = &cp
+				}
+			}
+		}
+		if latestCell != nil {
+			carrier = latestCell.Name
+			switch latestCell.Type {
+			case model.RadioNR:
+				tech = "5G"
+			case model.RadioWCDMA:
+				tech = "3G"
+			case model.RadioGSM:
+				tech = "GSM"
+			default:
+				tech = "LTE"
+			}
+		}
+
+		meshCount := 0
+		for _, p := range engine.MeshPeers() {
+			if p.Connected {
+				meshCount++
+			}
+		}
+		for _, c := range engine.Companions() {
+			if c.Connected {
+				meshCount++
+			}
+		}
+
+		return lcd.Snapshot{
+			NodeName:          curCfg.DeviceName,
+			WiFi:              stats["wifi"],
+			BLE:               stats["ble"],
+			Cell:              stats["cell"],
+			AlertsOpen:        stats["alerts_open"],
+			MaxSeverity:       maxSev,
+			Alerts:            alerts,
+			BatteryPct:        rh.BatteryLevel,
+			BatteryPlugged:    rh.BatteryPlugged,
+			Carrier:           carrier,
+			CellTech:          tech,
+			MeshPeers:         meshCount,
+			GPSValid:          gpsFix != nil && gpsFix.Valid,
+			RayhunterOK:       rh.Reachable,
+			RayhunterWarnings: rh.WarningCount,
+			RayhunterHigh:     rh.HighWarnings,
+			QMDLBytes:         rh.CaptureBytes,
+		}
+	})
+	srv.SetLCD(lcdHUD)
+	go lcdHUD.Run(ctx)
 	httpSrv := &http.Server{
 		Addr:              snap.ListenAddr,
 		Handler:           srv.Handler(),

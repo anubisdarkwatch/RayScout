@@ -1,0 +1,141 @@
+//go:build linux
+
+package lcd
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"time"
+	"unsafe"
+)
+
+const (
+	fbDevicePath = "/dev/fb0"
+	fbBlankPath  = "/sys/class/graphics/fb0/blank"
+	lcdSysBase   = "/sys/devices/78b6000.spi/spi_master/spi1/spi1.0"
+)
+
+// HasFramebuffer reports whether /dev/fb0 is present on this Linux host.
+func HasFramebuffer() bool {
+	_, err := os.Stat(fbDevicePath)
+	return err == nil
+}
+
+// WakeDisplay brings the Orbic RC400L ST7735S panel out of sleep and enables backlight.
+// Note: on the Orbic ST7735S driver, sleep_mode is inverted (1 = SLPOUT awake, 0 = SLPIN sleep).
+func WakeDisplay() {
+	_ = os.WriteFile(fbBlankPath, []byte("0\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/sleep_mode", []byte("1\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/display_on", []byte("1\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("1\n"), 0o644)
+}
+
+// SleepDisplay turns off the Orbic ST7735S backlight and puts the panel into low-power sleep.
+func SleepDisplay() {
+	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("0\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/display_on", []byte("0\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/sleep_mode", []byte("0\n"), 0o644)
+	_ = os.WriteFile(fbBlankPath, []byte("1\n"), 0o644)
+}
+
+// TakeoverStockUI stops the stock Orbic Qt hotspot menu processes without touching
+// EFF Rayhunter (rayhunter-daemon stays untouched and continues capturing + drawing its top bar).
+func TakeoverStockUI() {
+	if !HasFramebuffer() {
+		return
+	}
+	script := `for p in $(ps | awk '/start_qt_daemon|qt_daemon|qt_process|orbic_app/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done`
+	_ = exec.Command("/bin/sh", "-c", script).Run()
+	time.Sleep(150 * time.Millisecond)
+	WakeDisplay()
+}
+
+// RestoreStockUI restarts the stock Orbic hotspot LCD UI when the RayScout HUD is turned off.
+func RestoreStockUI() {
+	if !HasFramebuffer() {
+		return
+	}
+	script := `if [ -x /etc/init.d/start_qt_daemon ]; then /etc/init.d/start_qt_daemon start >/dev/null 2>&1 & fi`
+	_ = exec.Command("/bin/sh", "-c", script).Run()
+}
+
+// WriteFramebuffer writes rows [startY, Height) from Canvas directly to /dev/fb0.
+// Passing startY = 16 preserves EFF Rayhunter's native top status bar in rows 0..15.
+func WriteFramebuffer(c *Canvas, startY int) error {
+	if startY < 0 {
+		startY = 0
+	}
+	if startY >= Height {
+		return nil
+	}
+	data := c.SliceRows(startY)
+	f, err := os.OpenFile(fbDevicePath, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	offset := int64(startY * Width * 2)
+	if _, err := f.WriteAt(data, offset); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ListenButtons watches Linux /dev/input/event0..7 for hardware button presses (EV_KEY value=1).
+// Supports both 32-bit (Orbic ARMv7, 16-byte input_event) and 64-bit (24-byte input_event) kernels.
+func ListenButtons(ctx context.Context, onKey func(code uint16)) {
+	if onKey == nil {
+		return
+	}
+	evSize := 16
+	typeOff := 8
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		evSize = 24
+		typeOff = 16
+	}
+
+	for i := 0; i < 8; i++ {
+		path := fmt.Sprintf("/dev/input/event%d", i)
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		go func(devPath string, file *os.File) {
+			defer file.Close()
+			go func() {
+				<-ctx.Done()
+				_ = file.Close()
+			}()
+
+			buf := make([]byte, evSize)
+			var lastPress time.Time
+			for {
+				n, err := file.Read(buf)
+				if err != nil {
+					return
+				}
+				if n < evSize {
+					continue
+				}
+				evType := binary.LittleEndian.Uint16(buf[typeOff : typeOff+2])
+				evCode := binary.LittleEndian.Uint16(buf[typeOff+2 : typeOff+4])
+				evVal := int32(binary.LittleEndian.Uint32(buf[typeOff+4 : typeOff+8]))
+				// EV_KEY == 1, value == 1 (press)
+				if evType == 1 && evVal == 1 {
+					now := time.Now()
+					if now.Sub(lastPress) < 180*time.Millisecond {
+						continue
+					}
+					lastPress = now
+					log.Printf("lcd: hardware button pressed on %s (keycode=%d)", devPath, evCode)
+					onKey(evCode)
+				}
+			}
+		}(path, f)
+	}
+}

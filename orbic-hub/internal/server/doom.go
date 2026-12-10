@@ -77,6 +77,9 @@ func (s *Server) handleDoomStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "/data/doom/doom or doom1.wad not installed"})
 		return
 	}
+	if s.lcd != nil {
+		s.lcd.PauseForDoom()
+	}
 	script := `for p in $(ps | awk '/start_qt_daemon|qt_daemon|qt_process|rayhunter-daemon|orbic_app/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done
 killall -9 doom 2>/dev/null || true
 sleep 1
@@ -100,11 +103,23 @@ func (s *Server) handleDoomStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
 	}
+	if s.lcd != nil && s.lcd.Enabled() {
+		script := `killall -9 doom 2>/dev/null || true
+sleep 1
+if [ -x /etc/init.d/rayhunter_daemon ]; then /etc/init.d/rayhunter_daemon start >/dev/null 2>&1 || true; fi`
+		_ = exec.Command("/bin/sh", "-c", script).Run()
+		s.lcd.ResumeAfterDoom()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "running": false})
+		return
+	}
 	script := `killall -9 doom 2>/dev/null || true
 sleep 1
 if [ -x /etc/init.d/start_qt_daemon ]; then /etc/init.d/start_qt_daemon start >/dev/null 2>&1 & fi
 if [ -x /etc/init.d/rayhunter_daemon ]; then /etc/init.d/rayhunter_daemon start >/dev/null 2>&1 || true; fi`
 	_ = exec.Command("/bin/sh", "-c", script).Run()
+	if s.lcd != nil {
+		s.lcd.ResumeAfterDoom()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "running": false})
 }
 

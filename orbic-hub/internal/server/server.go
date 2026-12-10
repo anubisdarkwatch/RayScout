@@ -17,6 +17,7 @@ import (
 	"rayscout/internal/config"
 	"rayscout/internal/detect"
 	"rayscout/internal/export"
+	"rayscout/internal/lcd"
 	"rayscout/internal/model"
 	"rayscout/internal/notify"
 	"rayscout/internal/store"
@@ -34,8 +35,14 @@ type Server struct {
 	gps       *collectors.GPSManager
 	rayhunter *collectors.RayhunterBridge
 	sessions  *store.SessionStore
+	lcd       *lcd.HUD
 	demoMode  bool
 	startedAt time.Time
+}
+
+// SetLCD attaches the native Orbic RC400L 128x128 LCD HUD controller.
+func (s *Server) SetLCD(h *lcd.HUD) {
+	s.lcd = h
 }
 
 func New(cfg *config.Config, cfgPath string, engine *detect.Engine, gps *collectors.GPSManager, rh *collectors.RayhunterBridge, sess *store.SessionStore, demoMode bool) *Server {
@@ -92,6 +99,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/doom/stop", s.handleDoomStop)
 	mux.HandleFunc("/api/v1/doom/key", s.handleDoomKey)
 	mux.HandleFunc("/api/v1/doom/frame", s.handleDoomFrame)
+	mux.HandleFunc("/api/v1/lcd/status", s.handleLCDStatus)
+	mux.HandleFunc("/api/v1/lcd/toggle", s.handleLCDToggle)
+	mux.HandleFunc("/api/v1/lcd/screen", s.handleLCDScreen)
+	mux.HandleFunc("/api/v1/lcd/frame", s.handleLCDFrame)
 	return withCORS(mux)
 }
 
@@ -317,8 +328,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var lcdStatus any
+	if s.lcd != nil {
+		lcdStatus = s.lcd.Status()
+	}
 	resp := map[string]any{
-		"version":      "1.2.1",
+		"version":      "1.3.1",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -331,6 +346,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"mesh_peers":   s.engine.MeshPeers(),
 		"rayhunter":    s.rayhunter.Status(),
 		"current_cell": currentCell,
+		"lcd":          lcdStatus,
 		"integrations": map[string]bool{
 			"wigle_configured":    snap.WiGLEAuthToken != "",
 			"wdgwars_configured":  snap.WDGWarsToken != "",
@@ -897,6 +913,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"wifi_interface":          snap.WiFiInterface,
 			"rayhunter_url":           snap.RayhunterURL,
 			"rayhunter_forward_gps":   snap.RayhunterForwardGPS,
+			"lcd_hud_enabled":         snap.LCDHudEnabled,
+			"lcd_coexist_rayhunter":   snap.LCDCoexistRayhunter,
+			"lcd_auto_cycle_s":        snap.LCDAutoCycleS,
+			"lcd_idle_sleep_s":        snap.LCDIdleSleepS,
 			"comoving_min_cells":      snap.CoMovingMinCells,
 			"comoving_min_dist_m":     snap.CoMovingMinDistM,
 			"comoving_min_duration_s": snap.CoMovingMinDurationS,
@@ -967,6 +987,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			CoMovingMinDistM     *float64 `json:"comoving_min_dist_m"`
 			DeauthAlertThreshold *int     `json:"deauth_alert_threshold"`
 			RayhunterForwardGPS  *bool    `json:"rayhunter_forward_gps"`
+			LCDHudEnabled        *bool    `json:"lcd_hud_enabled"`
+			LCDCoexistRayhunter  *bool    `json:"lcd_coexist_rayhunter"`
+			LCDAutoCycleS        *int     `json:"lcd_auto_cycle_s"`
+			LCDIdleSleepS        *int     `json:"lcd_idle_sleep_s"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -1081,7 +1105,33 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if patch.RayhunterForwardGPS != nil {
 				c.RayhunterForwardGPS = *patch.RayhunterForwardGPS
 			}
+			if patch.LCDHudEnabled != nil {
+				c.LCDHudEnabled = *patch.LCDHudEnabled
+			}
+			if patch.LCDCoexistRayhunter != nil {
+				c.LCDCoexistRayhunter = *patch.LCDCoexistRayhunter
+			}
+			if patch.LCDAutoCycleS != nil && *patch.LCDAutoCycleS >= 0 && *patch.LCDAutoCycleS <= 300 {
+				c.LCDAutoCycleS = *patch.LCDAutoCycleS
+			}
+			if patch.LCDIdleSleepS != nil && *patch.LCDIdleSleepS >= 0 && *patch.LCDIdleSleepS <= 3600 {
+				c.LCDIdleSleepS = *patch.LCDIdleSleepS
+			}
 		})
+		if s.lcd != nil {
+			if patch.LCDCoexistRayhunter != nil {
+				s.lcd.SetCoexistRayhunter(*patch.LCDCoexistRayhunter)
+			}
+			if patch.LCDAutoCycleS != nil {
+				s.lcd.SetAutoCycleSec(*patch.LCDAutoCycleS)
+			}
+			if patch.LCDIdleSleepS != nil {
+				s.lcd.SetIdleSleepSec(*patch.LCDIdleSleepS)
+			}
+			if patch.LCDHudEnabled != nil {
+				s.lcd.SetEnabled(*patch.LCDHudEnabled)
+			}
+		}
 		if s.cfgPath != "" {
 			_ = s.cfg.Save(s.cfgPath)
 		}

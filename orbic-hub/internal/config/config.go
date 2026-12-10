@@ -29,6 +29,12 @@ type Config struct {
 	RayhunterURL        string `json:"rayhunter_url"`
 	RayhunterForwardGPS bool   `json:"rayhunter_forward_gps"`
 
+	// Native Orbic RC400L 128x128 LCD HUD (/dev/fb0)
+	LCDHudEnabled       bool `json:"lcd_hud_enabled"`
+	LCDCoexistRayhunter bool `json:"lcd_coexist_rayhunter"` // Preserve top 16px for EFF Rayhunter bar
+	LCDAutoCycleS       int  `json:"lcd_auto_cycle_s"`      // Optional auto-rotate interval in seconds (0 = button/manual)
+	LCDIdleSleepS       int  `json:"lcd_idle_sleep_s"`      // Optional battery-only idle sleep in seconds (0 = always on)
+
 	// Detection Thresholds
 	CoMovingMinCells     int     `json:"comoving_min_cells"`      // Distinct cell towers before alerting
 	CoMovingMinDistM     float64 `json:"comoving_min_dist_m"`     // Minimum GPS travel distance (meters)
@@ -97,6 +103,10 @@ func Default() *Config {
 		CellPollIntervalS:    10,
 		RayhunterURL:         "http://127.0.0.1:8080",
 		RayhunterForwardGPS:  true,
+		LCDHudEnabled:        true,
+		LCDCoexistRayhunter:  true,
+		LCDAutoCycleS:        0,
+		LCDIdleSleepS:        0,
 		CoMovingMinCells:     3,
 		CoMovingMinDistM:     800,
 		CoMovingMinDurationS: 300,
