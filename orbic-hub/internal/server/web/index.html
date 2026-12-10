@@ -505,6 +505,9 @@
 </section>
 
 <section id="tab-alerts" class="section">
+  <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+    <button class="green" onclick="ackAllAlerts()">Ack All Open Alerts</button>
+  </div>
   <div id="alertsList"></div>
 </section>
 
@@ -1358,6 +1361,7 @@ async function startNewSession() {
 }
 
 async function ackAlert(id) { await fetch('/api/v1/alerts/ack', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) }); refreshAlerts(); refreshStatus(); }
+async function ackAllAlerts() { const r = await fetch('/api/v1/alerts/ack', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({all:true}) }); const d = await r.json(); setMsg('Acknowledged ' + (d.count || 0) + ' open alert(s)'); refreshAlerts(); refreshStatus(); }
 async function whitelistMac(mac) { await fetch('/api/v1/whitelist', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mac}) }); setMsg('Whitelisted ' + mac); }
 
 async function uploadTarget(target) {

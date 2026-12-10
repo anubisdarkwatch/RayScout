@@ -915,6 +915,24 @@ func (e *Engine) AckAlert(id string) bool {
 	return found
 }
 
+// AckAllAlerts acknowledges all currently open alerts and persists the batch ack to disk.
+func (e *Engine) AckAllAlerts() int {
+	e.mu.Lock()
+	count := 0
+	for i := range e.alerts {
+		if !e.alerts[i].Acked {
+			e.alerts[i].Acked = true
+			count++
+		}
+	}
+	sess := e.sessStore
+	e.mu.Unlock()
+	if count > 0 && sess != nil {
+		sess.AppendAckAll()
+	}
+	return count
+}
+
 // CompanionStatus returns the most recently active XIAO node (for backward compatibility).
 func (e *Engine) CompanionStatus() model.CompanionStatus {
 	list := e.Companions()

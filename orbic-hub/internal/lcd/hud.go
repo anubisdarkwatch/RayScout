@@ -38,6 +38,7 @@ type HUD struct {
 	mu               sync.RWMutex
 	provider         func() Snapshot
 	onAckAlert       func(id string) bool
+	onAckAllAlerts   func() int
 	onPrivacyToggle  func(hide bool)
 	canvas           Canvas
 	enabled          bool
@@ -70,6 +71,13 @@ type HUD struct {
 func (h *HUD) SetAckHandler(fn func(id string) bool) {
 	h.mu.Lock()
 	h.onAckAlert = fn
+	h.mu.Unlock()
+}
+
+// SetAckAllHandler registers a callback invoked when the user holds the Menu button on Screen 2 (Status) with open alerts.
+func (h *HUD) SetAckAllHandler(fn func() int) {
+	h.mu.Lock()
+	h.onAckAllAlerts = fn
 	h.mu.Unlock()
 }
 
@@ -261,15 +269,49 @@ func (h *HUD) HandleHardwareKey(code uint16, longPress bool) {
 		// Long-press on Menu: execute context action for the active screen.
 		log.Printf("lcd: long-press action on screen=%s", h.screen.Name())
 		switch h.screen {
-		case ScreenAlerts, ScreenStatus:
+		case ScreenStatus:
+			snap := h.fetchSnapshotLocked()
+			list := selectDisplayAlerts(snap.Alerts)
+			ackAllFn := h.onAckAllAlerts
+			ackFn := h.onAckAlert
+			if len(list) > 0 && (ackAllFn != nil || ackFn != nil) {
+				h.mu.Unlock()
+				n := 0
+				if ackAllFn != nil {
+					n = ackAllFn()
+				} else {
+					for _, a := range list {
+						if ackFn(a.ID) {
+							n++
+						}
+					}
+				}
+				h.mu.Lock()
+				if n > 0 {
+					log.Printf("lcd: acknowledged ALL %d open alert(s) from Status screen", n)
+					h.toastText = "ALL ACKED"
+					h.toastUntil = time.Now().Add(1500 * time.Millisecond)
+					h.alertIndex = 0
+				}
+				WakeDisplay()
+				h.renderLocked(HasFramebuffer())
+				h.mu.Unlock()
+				return
+			}
+			// On Status with 0 open alerts, long-press Menu puts LCD to stealth sleep.
+			h.asleep = true
+			h.mu.Unlock()
+			if HasFramebuffer() {
+				SleepDisplay()
+			}
+			return
+
+		case ScreenAlerts:
 			snap := h.fetchSnapshotLocked()
 			list := selectDisplayAlerts(snap.Alerts)
 			ackFn := h.onAckAlert
 			if len(list) > 0 && ackFn != nil {
 				idx := h.alertIndex % len(list)
-				if h.screen == ScreenStatus {
-					idx = 0
-				}
 				targetID := list[idx].ID
 				h.mu.Unlock()
 				acked := ackFn(targetID)
@@ -280,19 +322,6 @@ func (h *HUD) HandleHardwareKey(code uint16, longPress bool) {
 					h.toastUntil = time.Now().Add(1500 * time.Millisecond)
 					h.alertIndex = 0
 				}
-				WakeDisplay()
-				h.renderLocked(HasFramebuffer())
-				h.mu.Unlock()
-				return
-			}
-			// On Status with 0 open alerts, long-press Menu puts LCD to stealth sleep.
-			if h.screen == ScreenStatus {
-				h.asleep = true
-				h.mu.Unlock()
-				if HasFramebuffer() {
-					SleepDisplay()
-				}
-				return
 			}
 			WakeDisplay()
 			h.renderLocked(HasFramebuffer())

@@ -173,6 +173,19 @@ func (s *SessionStore) AppendAck(alertID string) {
 	s.writeLocked(journalRecord{Kind: "ack", AckID: alertID})
 }
 
+// AppendAckAll marks every alert persisted up to this point in the session as acknowledged.
+func (s *SessionStore) AppendAckAll() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file == nil {
+		return
+	}
+	s.writeLocked(journalRecord{Kind: "ack_all"})
+}
+
 func (s *SessionStore) writeLocked(rec journalRecord) {
 	b, err := json.Marshal(rec)
 	if err != nil {
@@ -250,6 +263,10 @@ func (s *SessionStore) Load(sessionID string) ([]model.Observation, []model.Aler
 		case "ack":
 			if rec.AckID != "" {
 				ackedIDs[rec.AckID] = true
+			}
+		case "ack_all":
+			for i := range alerts {
+				alerts[i].Acked = true
 			}
 		}
 	}
@@ -347,6 +364,10 @@ func (s *SessionStore) LoadReplay(sessionID string) (model.SessionReplay, error)
 		case "ack":
 			if rec.AckID != "" {
 				ackedIDs[rec.AckID] = true
+			}
+		case "ack_all":
+			for i := range alerts {
+				alerts[i].Acked = true
 			}
 		}
 	}

@@ -23,7 +23,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.3.4"
+const version = "1.3.5"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -218,6 +218,7 @@ func main() {
 	})
 	lcdHUD.SetInvertColors(snap.LCDInvertColors)
 	lcdHUD.SetAckHandler(engine.AckAlert)
+	lcdHUD.SetAckAllHandler(engine.AckAllAlerts)
 	lcdHUD.SetPrivacyToggleHandler(func(hide bool) {
 		cfg.Update(func(c *config.Config) { c.LCDHidePassword = hide })
 		if *cfgPath != "" {

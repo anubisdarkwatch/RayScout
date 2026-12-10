@@ -437,9 +437,15 @@ func renderAlerts(c *Canvas, s Snapshot) {
 	if !al.Timestamp.IsZero() {
 		ts = al.Timestamp.Local().Format("15:04")
 	}
-	c.DrawString(ts, 9, 98, ColCyan, 1)
-	c.DrawString("HOLD:ACK", 43, 98, ColDim, 1)
 	cntStr := fmt.Sprintf("%d/%d", idx+1, len(list))
+	c.DrawString(ts, 9, 98, ColCyan, 1)
+	cue := "HOLD:ACK"
+	cueX := 43
+	if len(cntStr) > 3 {
+		cue = "H:ACK"
+		cueX = 46
+	}
+	c.DrawString(cue, cueX, 98, ColDim, 1)
 	c.DrawString(cntStr, 119-MeasureString(cntStr, 1), 98, ColWhite, 1)
 
 	drawPageDots(c, ScreenAlerts)

@@ -29,8 +29,8 @@ const (
 	ColCyan       uint16 = 0x05FA // Lopaka telemetry cyan
 	ColCyanDark   uint16 = 0x01C6 // Deep cyan pill fill
 	ColSky        uint16 = 0x3E5F // Bright sky-blue accent (BLE)
-	ColAmber      uint16 = 0xFCE0 // WARN alert amber
-	ColAmberDark  uint16 = 0x4140 // Deep amber pill fill
+	ColAmber      uint16 = 0xFFE0 // Vivid yellow-gold WARN alert
+	ColAmberDark  uint16 = 0x2120 // Subtle dark gold pill fill
 	ColRed        uint16 = 0xF800 // HIGH / Stingray alert red
 	ColRedBright  uint16 = 0xFA28 // High-contrast coral red text
 	ColRedDark    uint16 = 0x3800 // Deep crimson pill fill

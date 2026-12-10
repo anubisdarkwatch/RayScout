@@ -338,7 +338,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		lcdStatus = s.lcd.Status()
 	}
 	resp := map[string]any{
-		"version":      "1.3.4",
+		"version":      "1.3.5",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,
@@ -421,10 +421,16 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID string `json:"id"`
+		ID  string `json:"id"`
+		All bool   `json:"all"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.All || req.ID == "*" {
+		n := s.engine.AckAllAlerts()
+		writeJSON(w, http.StatusOK, map[string]any{"acked": true, "count": n})
 		return
 	}
 	ok := s.engine.AckAlert(req.ID)
