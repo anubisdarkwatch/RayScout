@@ -35,11 +35,9 @@ func WakeDisplay() {
 	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("1\n"), 0o644)
 }
 
-// ReinitDisplay performs a safe full ST7735S wake sequence (used on startup takeover and explicit Wake).
+// ReinitDisplay wakes the Orbic RC400L ST7735S panel safely without calling the kernel
+// `init` sysfs (which can invert colors on certain ST7735S panel revisions).
 func ReinitDisplay() {
-	_ = os.WriteFile(fbBlankPath, []byte("0\n"), 0o644)
-	_ = os.WriteFile(lcdSysBase+"/init", []byte("1\n"), 0o644)
-	time.Sleep(150 * time.Millisecond)
 	_ = os.WriteFile(lcdSysBase+"/sleep_mode", []byte("1\n"), 0o644)
 	time.Sleep(150 * time.Millisecond)
 	_ = os.WriteFile(lcdSysBase+"/display_on", []byte("1\n"), 0o644)

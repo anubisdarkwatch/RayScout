@@ -23,6 +23,7 @@ type StatusInfo struct {
 	Asleep           bool      `json:"asleep"`
 	CoexistRayhunter bool      `json:"coexist_rayhunter"`
 	HidePassword     bool      `json:"hide_password"`
+	InvertColors     bool      `json:"invert_colors"`
 	AutoCycleSec     int       `json:"auto_cycle_s"`
 	IdleSleepSec     int       `json:"idle_sleep_s"`
 	Screen           ScreenID  `json:"screen"`
@@ -44,6 +45,7 @@ type HUD struct {
 	asleep           bool
 	coexistRayhunter bool
 	hidePassword     bool
+	invertColors     bool
 	autoCycleSec     int
 	idleSleepSec     int
 	screen           ScreenID
@@ -462,6 +464,14 @@ func (h *HUD) SetHidePassword(hide bool) {
 	h.signal()
 }
 
+// SetInvertColors toggles software RGB565 color inversion for ST7735S panel variants.
+func (h *HUD) SetInvertColors(inv bool) {
+	h.mu.Lock()
+	h.invertColors = inv
+	h.mu.Unlock()
+	h.signal()
+}
+
 // CoexistRayhunter reports whether rows 0..15 are preserved for EFF Rayhunter.
 func (h *HUD) CoexistRayhunter() bool {
 	h.mu.RLock()
@@ -637,6 +647,7 @@ func (h *HUD) Status() StatusInfo {
 		Asleep:           h.asleep,
 		CoexistRayhunter: h.coexistRayhunter,
 		HidePassword:     h.hidePassword,
+		InvertColors:     h.invertColors,
 		AutoCycleSec:     h.autoCycleSec,
 		IdleSleepSec:     h.idleSleepSec,
 		Screen:           h.screen,
@@ -733,19 +744,33 @@ func (h *HUD) renderWithSnapshotLocked(snap Snapshot, writeHW bool) {
 		return
 	}
 
+	var hwCanvas *Canvas
+	if h.invertColors {
+		var tmp Canvas
+		copy(tmp.buf[:], h.canvas.buf[:])
+		tmp.InvertColors()
+		hwCanvas = &tmp
+	} else {
+		hwCanvas = &h.canvas
+	}
+
 	startY := 0
 	if h.screen != ScreenSplash && h.coexistRayhunter {
 		if h.clearTopOnce {
 			// Clear rows 0..15 to black once right after leaving Owl Splash so
 			// EFF Rayhunter can cleanly repaint its top indicator strip.
 			var clearCanvas Canvas
-			copy(clearCanvas.buf[:], h.canvas.buf[:])
-			clearCanvas.FillRect(0, 0, Width, RayhunterStripHeight, ColBlack)
+			copy(clearCanvas.buf[:], hwCanvas.buf[:])
+			topFill := ColBlack
+			if h.invertColors {
+				topFill = ColWhite
+			}
+			clearCanvas.FillRect(0, 0, Width, RayhunterStripHeight, topFill)
 			_ = WriteFramebuffer(&clearCanvas, 0)
 			h.clearTopOnce = false
 			return
 		}
 		startY = RayhunterStripHeight
 	}
-	_ = WriteFramebuffer(&h.canvas, startY)
+	_ = WriteFramebuffer(hwCanvas, startY)
 }

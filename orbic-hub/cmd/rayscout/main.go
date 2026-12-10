@@ -216,6 +216,7 @@ func main() {
 			QMDLBytes:         rh.CaptureBytes,
 		}
 	})
+	lcdHUD.SetInvertColors(snap.LCDInvertColors)
 	lcdHUD.SetAckHandler(engine.AckAlert)
 	lcdHUD.SetPrivacyToggleHandler(func(hide bool) {
 		cfg.Update(func(c *config.Config) { c.LCDHidePassword = hide })

@@ -31,6 +31,7 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 		Enabled          *bool `json:"enabled"`
 		CoexistRayhunter *bool `json:"coexist_rayhunter"`
 		HidePassword     *bool `json:"hide_password"`
+		InvertColors     *bool `json:"invert_colors"`
 		AutoCycleSec     *int  `json:"auto_cycle_s"`
 		IdleSleepSec     *int  `json:"idle_sleep_s"`
 	}
@@ -49,6 +50,9 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 		if req.HidePassword != nil {
 			c.LCDHidePassword = *req.HidePassword
 		}
+		if req.InvertColors != nil {
+			c.LCDInvertColors = *req.InvertColors
+		}
 		if req.AutoCycleSec != nil && *req.AutoCycleSec >= 0 && *req.AutoCycleSec <= 300 {
 			c.LCDAutoCycleS = *req.AutoCycleSec
 		}
@@ -65,6 +69,9 @@ func (s *Server) handleLCDToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.HidePassword != nil {
 		s.lcd.SetHidePassword(*req.HidePassword)
+	}
+	if req.InvertColors != nil {
+		s.lcd.SetInvertColors(*req.InvertColors)
 	}
 	if req.AutoCycleSec != nil {
 		s.lcd.SetAutoCycleSec(*req.AutoCycleSec)

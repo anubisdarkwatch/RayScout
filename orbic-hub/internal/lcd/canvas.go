@@ -287,6 +287,13 @@ func (c *Canvas) DrawStringCentered(s string, y int, color uint16, scale int) {
 	c.DrawString(s, x, y, color, scale)
 }
 
+// InvertColors XORs every pixel in the framebuffer with 0xFFFF (for inverted ST7735S glass revisions).
+func (c *Canvas) InvertColors() {
+	for i := range c.buf {
+		c.buf[i] ^= 0xFF
+	}
+}
+
 // Bytes returns a copy of the 32,768-byte little-endian RGB565 framebuffer.
 func (c *Canvas) Bytes() []byte {
 	out := make([]byte, FrameBytes)

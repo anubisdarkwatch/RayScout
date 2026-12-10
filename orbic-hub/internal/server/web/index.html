@@ -246,6 +246,7 @@
       <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdEnableChk" onchange="saveLcdOptions()"> <span>LCD HUD On</span></label>
       <label class="chk-pill" style="margin:0"><input type="checkbox" id="lcdCoexistChk" onchange="saveLcdOptions()"> <span>Keep Rayhunter Top Bar</span></label>
       <label class="chk-pill" style="margin:0" title="Masks Wi-Fi/Admin password on Screen 5 when filming videos"><input type="checkbox" id="lcdHidePwChk" onchange="saveLcdOptions()"> <span>Hide Pass (Video)</span></label>
+      <label class="chk-pill" style="margin:0" title="Flip RGB565 colors for inverted ST7735S panel variants"><input type="checkbox" id="lcdInvertChk" onchange="saveLcdOptions()"> <span>Invert Colors</span></label>
       <select id="lcdCycleSel" onchange="saveLcdOptions()" style="padding:5px 8px;border-radius:6px;background:#0f172a;color:var(--text);border:1px solid var(--border)">
         <option value="0">Cycle: Manual</option>
         <option value="8">Cycle: 8s</option>
@@ -1882,6 +1883,7 @@ function updateLcdUI(st) {
   const enChk = document.getElementById('lcdEnableChk');
   const coChk = document.getElementById('lcdCoexistChk');
   const pwChk = document.getElementById('lcdHidePwChk');
+  const invChk = document.getElementById('lcdInvertChk');
   const cycSel = document.getElementById('lcdCycleSel');
   const slpSel = document.getElementById('lcdSleepSel');
   if (badge) {
@@ -1906,6 +1908,7 @@ function updateLcdUI(st) {
   if (enChk) enChk.checked = !!st.enabled;
   if (coChk) coChk.checked = !!st.coexist_rayhunter;
   if (pwChk) pwChk.checked = !!st.hide_password;
+  if (invChk) invChk.checked = !!st.invert_colors;
   if (cycSel) cycSel.value = String(st.auto_cycle_s || 0);
   if (slpSel) slpSel.value = String(st.idle_sleep_s || 0);
   for (let i = 0; i < 5; i++) {
@@ -1925,12 +1928,13 @@ async function saveLcdOptions() {
   const enabled = document.getElementById('lcdEnableChk').checked;
   const coexist_rayhunter = document.getElementById('lcdCoexistChk').checked;
   const hide_password = document.getElementById('lcdHidePwChk').checked;
+  const invert_colors = document.getElementById('lcdInvertChk').checked;
   const auto_cycle_s = parseInt(document.getElementById('lcdCycleSel').value, 10) || 0;
   const idle_sleep_s = parseInt(document.getElementById('lcdSleepSel').value, 10) || 0;
   try {
     const r = await fetch('/api/v1/lcd/toggle', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ enabled, coexist_rayhunter, hide_password, auto_cycle_s, idle_sleep_s })
+      body: JSON.stringify({ enabled, coexist_rayhunter, hide_password, invert_colors, auto_cycle_s, idle_sleep_s })
     });
     if (r.ok) {
       const d = await r.json();

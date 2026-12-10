@@ -33,6 +33,7 @@ type Config struct {
 	LCDHudEnabled       bool `json:"lcd_hud_enabled"`
 	LCDCoexistRayhunter bool `json:"lcd_coexist_rayhunter"` // Preserve top 16px for EFF Rayhunter bar
 	LCDHidePassword     bool `json:"lcd_hide_password"`     // Mask Wi-Fi/Admin password on Screen 5 (Video Mode)
+	LCDInvertColors     bool `json:"lcd_invert_colors"`     // Software RGB565 invert for ST7735S glass variants
 	LCDAutoCycleS       int  `json:"lcd_auto_cycle_s"`      // Optional auto-rotate interval in seconds (0 = button/manual)
 	LCDIdleSleepS       int  `json:"lcd_idle_sleep_s"`      // Optional battery-only idle sleep in seconds (0 = always on)
 
