@@ -12,6 +12,9 @@ func HasFramebuffer() bool {
 // WakeDisplay is a no-op on non-Linux hosts.
 func WakeDisplay() {}
 
+// ReinitDisplay is a no-op on non-Linux hosts.
+func ReinitDisplay() {}
+
 // SleepDisplay is a no-op on non-Linux hosts.
 func SleepDisplay() {}
 

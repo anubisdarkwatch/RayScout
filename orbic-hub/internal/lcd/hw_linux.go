@@ -28,21 +28,27 @@ func HasFramebuffer() bool {
 	return err == nil
 }
 
-// WakeDisplay brings the Orbic RC400L ST7735S panel out of sleep and enables backlight.
-// Note: on the Orbic ST7735S driver, sleep_mode is inverted (1 = SLPOUT awake, 0 = SLPIN sleep).
+// WakeDisplay turns the Orbic RC400L ST7735S backlight on immediately.
+// Avoiding repeated sleep_mode/blank toggles prevents ST7735S register inversion on rapid wakes.
 func WakeDisplay() {
+	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("1\n"), 0o644)
+}
+
+// ReinitDisplay performs a safe full ST7735S wake sequence (used on startup takeover and explicit Wake).
+func ReinitDisplay() {
 	_ = os.WriteFile(fbBlankPath, []byte("0\n"), 0o644)
+	_ = os.WriteFile(lcdSysBase+"/init", []byte("1\n"), 0o644)
+	time.Sleep(150 * time.Millisecond)
 	_ = os.WriteFile(lcdSysBase+"/sleep_mode", []byte("1\n"), 0o644)
+	time.Sleep(150 * time.Millisecond)
 	_ = os.WriteFile(lcdSysBase+"/display_on", []byte("1\n"), 0o644)
 	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("1\n"), 0o644)
 }
 
-// SleepDisplay turns off the Orbic ST7735S backlight and puts the panel into low-power sleep.
+// SleepDisplay turns off the Orbic ST7735S backlight cleanly without resetting panel registers
+// (prevents color inversion when woken rapidly by button presses or alerts).
 func SleepDisplay() {
 	_ = os.WriteFile(lcdSysBase+"/bl_gpio", []byte("0\n"), 0o644)
-	_ = os.WriteFile(lcdSysBase+"/display_on", []byte("0\n"), 0o644)
-	_ = os.WriteFile(lcdSysBase+"/sleep_mode", []byte("0\n"), 0o644)
-	_ = os.WriteFile(fbBlankPath, []byte("1\n"), 0o644)
 }
 
 // TakeoverStockUI stops the stock Orbic Qt hotspot menu processes without touching
@@ -54,7 +60,7 @@ func TakeoverStockUI() {
 	script := `for p in $(ps | awk '/start_qt_daemon|qt_daemon|qt_process|orbic_app/ && !/awk/ {print $1}'); do kill -9 "$p" 2>/dev/null; done`
 	_ = exec.Command("/bin/sh", "-c", script).Run()
 	time.Sleep(150 * time.Millisecond)
-	WakeDisplay()
+	ReinitDisplay()
 }
 
 // RestoreStockUI restarts the stock Orbic hotspot LCD UI when the RayScout HUD is turned off.

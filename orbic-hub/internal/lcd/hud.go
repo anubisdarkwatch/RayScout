@@ -567,10 +567,10 @@ func (h *HUD) PrevScreen() {
 	h.mu.Unlock()
 }
 
-// Wake brings the Orbic LCD backlight on immediately and refreshes the active screen.
+// Wake brings the Orbic LCD backlight on immediately (reinitializing panel registers if needed).
 func (h *HUD) Wake() {
 	if HasFramebuffer() {
-		WakeDisplay()
+		ReinitDisplay()
 	}
 	h.mu.Lock()
 	h.asleep = false

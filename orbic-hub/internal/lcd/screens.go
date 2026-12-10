@@ -571,10 +571,7 @@ func selectDisplayAlerts(all []model.Alert) []model.Alert {
 			open = append(open, a)
 		}
 	}
-	if len(open) > 0 {
-		return open
-	}
-	return all
+	return open
 }
 
 func formatCompactCount(n int) string {
