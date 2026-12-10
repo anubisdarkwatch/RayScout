@@ -9,7 +9,11 @@ import (
 	"rayscout/internal/model"
 )
 
-const keyCodePower uint16 = 116 // Linux KEY_POWER
+const (
+	keyCodePower    uint16 = 116 // Orbic event0 (qpnp_pon) KEY_POWER
+	keyCodePowerDup uint16 = 110 // Orbic event2 (powerkey) duplicate of front Power button
+	keyCodeMenu     uint16 = 10  // Orbic event1 (wps_reset) top/side Menu button
+)
 
 // StatusInfo summarizes the current state of the native Orbic LCD HUD for API & Web UI.
 type StatusInfo struct {
@@ -32,6 +36,8 @@ type StatusInfo struct {
 type HUD struct {
 	mu               sync.RWMutex
 	provider         func() Snapshot
+	onAckAlert       func(id string) bool
+	onPrivacyToggle  func(hide bool)
 	canvas           Canvas
 	enabled          bool
 	pausedForDoom    bool
@@ -43,6 +49,8 @@ type HUD struct {
 	screen           ScreenID
 	alertIndex       int
 	splashUntil      time.Time
+	toastText        string
+	toastUntil       time.Time
 	lastCycleAt      time.Time
 	lastActivityAt   time.Time
 	lastHighAlertID  string
@@ -54,6 +62,20 @@ type HUD struct {
 	cachedPass       string
 	lastCredRead     time.Time
 	wakeCh           chan struct{}
+}
+
+// SetAckHandler registers a callback invoked when the user holds the Menu button on Screen 3 (Alerts).
+func (h *HUD) SetAckHandler(fn func(id string) bool) {
+	h.mu.Lock()
+	h.onAckAlert = fn
+	h.mu.Unlock()
+}
+
+// SetPrivacyToggleHandler registers a callback invoked when the user toggles password privacy from the Orbic.
+func (h *HUD) SetPrivacyToggleHandler(fn func(hide bool)) {
+	h.mu.Lock()
+	h.onPrivacyToggle = fn
+	h.mu.Unlock()
 }
 
 // NewHUD constructs an Orbic LCD HUD controller.
@@ -200,44 +222,130 @@ func (h *HUD) tick() {
 	h.renderWithSnapshotLocked(snap, h.enabled && !h.asleep && HasFramebuffer())
 }
 
-// HandleHardwareKey processes a physical Orbic button press from /dev/input/event*.
-func (h *HUD) HandleHardwareKey(code uint16) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.lastKeyCode = code
-	if !h.enabled || h.pausedForDoom {
+// HandleHardwareKey processes physical Orbic RC400L button events:
+//   - Menu short press (event1 code 10): Next screen (and steps forward through alerts)
+//   - Power short press (event0 code 116): Previous screen (and steps backward through alerts)
+//   - Menu long press (800ms): Context action —
+//       * Alerts screen: Acknowledge active alert
+//       * Wi-Fi screen: Toggle Hide/Show password (Video Privacy Mode)
+//       * Status / Node / Owl: Put LCD to sleep (stealth/battery saver; either button wakes)
+func (h *HUD) HandleHardwareKey(code uint16, longPress bool) {
+	if code == keyCodePowerDup {
 		return
 	}
 
+	h.mu.Lock()
+	h.lastKeyCode = code
+	if !h.enabled || h.pausedForDoom {
+		h.mu.Unlock()
+		return
+	}
+
+	now := time.Now()
 	wasAsleep := h.asleep
 	h.asleep = false
-	WakeDisplay()
-	now := time.Now()
 	h.lastCycleAt = now
 	h.lastActivityAt = now
 
 	if wasAsleep {
-		// First press while asleep wakes the LCD cleanly on the current screen.
+		// First press of either button wakes the LCD cleanly on the current screen.
+		WakeDisplay()
 		h.renderLocked(HasFramebuffer())
+		h.mu.Unlock()
 		return
 	}
 
-	if code == keyCodePower {
-		// Short press on Power wakes the screen cleanly; if on splash, jump to Status.
-		if h.screen == ScreenSplash {
-			h.screen = ScreenStatus
-			h.splashUntil = time.Time{}
-			h.clearTopOnce = true
+	if longPress && code != keyCodePower {
+		// Long-press on Menu: execute context action for the active screen.
+		switch h.screen {
+		case ScreenAlerts:
+			snap := h.fetchSnapshotLocked()
+			list := selectDisplayAlerts(snap.Alerts)
+			ackFn := h.onAckAlert
+			if len(list) > 0 && ackFn != nil {
+				idx := h.alertIndex % len(list)
+				targetID := list[idx].ID
+				h.mu.Unlock()
+				acked := ackFn(targetID)
+				h.mu.Lock()
+				if acked {
+					h.toastText = "ALERT ACKED"
+					h.toastUntil = time.Now().Add(1500 * time.Millisecond)
+					h.alertIndex = 0
+				}
+			}
+			WakeDisplay()
+			h.renderLocked(HasFramebuffer())
+			h.mu.Unlock()
+			return
+
+		case ScreenWiFi:
+			h.hidePassword = !h.hidePassword
+			newHide := h.hidePassword
+			if newHide {
+				h.toastText = "PASS HIDDEN"
+			} else {
+				h.toastText = "PASS VISIBLE"
+			}
+			h.toastUntil = now.Add(1500 * time.Millisecond)
+			cb := h.onPrivacyToggle
+			WakeDisplay()
+			h.renderLocked(HasFramebuffer())
+			h.mu.Unlock()
+			if cb != nil {
+				cb(newHide)
+			}
+			return
+
+		default:
+			// Status / Node / Owl: instant stealth LCD sleep!
+			h.asleep = true
+			h.mu.Unlock()
+			if HasFramebuffer() {
+				SleepDisplay()
+			}
+			return
 		}
-		h.renderLocked(HasFramebuffer())
-		return
 	}
 
-	// Menu / WPS / other hardware key cycles screens (and cycles through multiple open alerts on Screen 3).
+	WakeDisplay()
 	snap := h.fetchSnapshotLocked()
-	h.advanceScreenInteractiveLocked(snap)
+	if code == keyCodePower {
+		// Power short press: Previous screen (and steps backward through alerts).
+		h.retreatScreenInteractiveLocked(snap)
+	} else {
+		// Menu short press: Next screen (and steps forward through alerts).
+		h.advanceScreenInteractiveLocked(snap)
+	}
 	h.renderWithSnapshotLocked(snap, HasFramebuffer())
+	h.mu.Unlock()
+}
+
+func (h *HUD) retreatScreenInteractiveLocked(snap Snapshot) {
+	prev := h.screen
+	h.splashUntil = time.Time{}
+	if h.screen == ScreenAlerts && h.alertIndex > 0 {
+		h.alertIndex--
+		return
+	}
+	switch h.screen {
+	case ScreenSplash:
+		h.screen = ScreenWiFi
+	case ScreenStatus:
+		h.screen = ScreenSplash
+	case ScreenAlerts:
+		h.screen = ScreenStatus
+	case ScreenNode:
+		h.screen = ScreenAlerts
+	case ScreenWiFi:
+		h.screen = ScreenNode
+	default:
+		h.screen = ScreenStatus
+	}
+	if prev == ScreenSplash {
+		h.clearTopOnce = true
+	}
+	h.alertIndex = 0
 }
 
 func (h *HUD) advanceOperationalScreenLocked(snap Snapshot) {
@@ -549,6 +657,11 @@ func (h *HUD) fetchSnapshotLocked() Snapshot {
 	snap.AlertIndex = h.alertIndex
 	snap.CoexistRayhunter = h.coexistRayhunter
 	snap.HidePassword = h.hidePassword
+	if h.toastText != "" && time.Now().Before(h.toastUntil) {
+		snap.Toast = h.toastText
+	} else {
+		h.toastText = ""
+	}
 	return snap
 }
 

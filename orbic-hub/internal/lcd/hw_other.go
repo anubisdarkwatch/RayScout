@@ -32,4 +32,4 @@ func ReadHotspotCredentials() (ssid, pass string) {
 }
 
 // ListenButtons is a no-op on non-Linux hosts.
-func ListenButtons(ctx context.Context, onKey func(code uint16)) {}
+func ListenButtons(ctx context.Context, onKey func(code uint16, longPress bool)) {}

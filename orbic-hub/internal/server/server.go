@@ -333,7 +333,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		lcdStatus = s.lcd.Status()
 	}
 	resp := map[string]any{
-		"version":      "1.3.2",
+		"version":      "1.3.3",
 		"demo_mode":    s.demoMode,
 		"uptime_s":     int64(time.Since(s.startedAt).Seconds()),
 		"device_name":  snap.DeviceName,

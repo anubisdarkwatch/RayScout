@@ -23,7 +23,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.3.2"
+const version = "1.3.3"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
@@ -214,6 +214,13 @@ func main() {
 			RayhunterWarnings: rh.WarningCount,
 			RayhunterHigh:     rh.HighWarnings,
 			QMDLBytes:         rh.CaptureBytes,
+		}
+	})
+	lcdHUD.SetAckHandler(engine.AckAlert)
+	lcdHUD.SetPrivacyToggleHandler(func(hide bool) {
+		cfg.Update(func(c *config.Config) { c.LCDHidePassword = hide })
+		if *cfgPath != "" {
+			_ = cfg.Save(*cfgPath)
 		}
 	})
 	srv.SetLCD(lcdHUD)

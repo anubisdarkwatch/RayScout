@@ -116,6 +116,7 @@ func TestLopakaStatusAlertsAndNodeScreens(t *testing.T) {
 
 func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 	var alerts []model.Alert
+	ackedID := ""
 	hud := NewHUD(true, true, false, 0, 0, func() Snapshot {
 		return Snapshot{
 			NodeName: "RayScout-Orbic4",
@@ -125,38 +126,75 @@ func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 			Alerts:   alerts,
 		}
 	})
+	hud.SetAckHandler(func(id string) bool {
+		ackedID = id
+		for i := range alerts {
+			if alerts[i].ID == id {
+				alerts[i].Acked = true
+			}
+		}
+		return true
+	})
 
 	// Starts on Owl Splash when enabled.
 	if hud.Status().Screen != ScreenSplash {
 		t.Fatalf("expected initial ScreenSplash, got %v", hud.Status().Screen)
 	}
 
-	// Hardware Menu press exits splash to Status.
-	hud.HandleHardwareKey(139)
+	// Hardware Menu short press (code 10) exits splash to Status.
+	hud.HandleHardwareKey(keyCodeMenu, false)
 	if hud.Status().Screen != ScreenStatus {
 		t.Fatalf("expected ScreenStatus after Menu press, got %v", hud.Status().Screen)
 	}
 
-	// Next press goes to Alerts, then Node, then Wi-Fi & Access, then Owl Splash, then wraps to Status.
-	hud.HandleHardwareKey(139)
+	// Duplicate Power keycode 110 must be ignored (no double-trigger).
+	hud.HandleHardwareKey(keyCodePowerDup, false)
+	if hud.Status().Screen != ScreenStatus {
+		t.Fatalf("expected duplicate keycode 110 to be ignored, got %v", hud.Status().Screen)
+	}
+
+	// Menu short press advances: Status -> Alerts -> Node -> Wi-Fi -> Splash -> Status.
+	hud.HandleHardwareKey(keyCodeMenu, false)
 	if hud.Status().Screen != ScreenAlerts {
 		t.Fatalf("expected ScreenAlerts, got %v", hud.Status().Screen)
 	}
-	hud.HandleHardwareKey(139)
+	hud.HandleHardwareKey(keyCodeMenu, false)
 	if hud.Status().Screen != ScreenNode {
 		t.Fatalf("expected ScreenNode, got %v", hud.Status().Screen)
 	}
-	hud.HandleHardwareKey(139)
+	hud.HandleHardwareKey(keyCodeMenu, false)
 	if hud.Status().Screen != ScreenWiFi {
 		t.Fatalf("expected ScreenWiFi in 5-screen cycle, got %v", hud.Status().Screen)
 	}
-	hud.HandleHardwareKey(139)
-	if hud.Status().Screen != ScreenSplash {
-		t.Fatalf("expected ScreenSplash in 5-screen cycle, got %v", hud.Status().Screen)
+
+	// Menu long press on Wi-Fi screen toggles password privacy!
+	hud.HandleHardwareKey(keyCodeMenu, true)
+	if !hud.Status().HidePassword {
+		t.Fatalf("expected Menu long-press on Wi-Fi screen to hide password")
 	}
-	hud.HandleHardwareKey(139)
+
+	// Power short press (code 116) navigates BACKWARD: Wi-Fi -> Node -> Alerts -> Status!
+	hud.HandleHardwareKey(keyCodePower, false)
+	if hud.Status().Screen != ScreenNode {
+		t.Fatalf("expected Power short press to step back to ScreenNode, got %v", hud.Status().Screen)
+	}
+	hud.HandleHardwareKey(keyCodePower, false)
+	if hud.Status().Screen != ScreenAlerts {
+		t.Fatalf("expected Power short press to step back to ScreenAlerts, got %v", hud.Status().Screen)
+	}
+	hud.HandleHardwareKey(keyCodePower, false)
 	if hud.Status().Screen != ScreenStatus {
-		t.Fatalf("expected wrap to ScreenStatus, got %v", hud.Status().Screen)
+		t.Fatalf("expected Power short press to step back to ScreenStatus, got %v", hud.Status().Screen)
+	}
+
+	// Menu long press on Status sleeps LCD; next Power press wakes on Status without skipping.
+	hud.HandleHardwareKey(keyCodeMenu, true)
+	if !hud.Status().Asleep {
+		t.Fatalf("expected Menu long-press on Status to sleep LCD")
+	}
+	hud.HandleHardwareKey(keyCodePower, false)
+	if hud.Status().Asleep || hud.Status().Screen != ScreenStatus {
+		t.Fatalf("expected wake on ScreenStatus, got asleep=%v screen=%v", hud.Status().Asleep, hud.Status().Screen)
 	}
 
 	// Injecting a new HIGH alert should auto-popup ScreenAlerts on tick().
@@ -166,6 +204,12 @@ func TestHUDAutoAlertPopupAndButtonCycle(t *testing.T) {
 	hud.tick()
 	if hud.Status().Screen != ScreenAlerts {
 		t.Fatalf("expected auto-popup to ScreenAlerts on HIGH alert, got %v", hud.Status().Screen)
+	}
+
+	// Menu long press on Alerts acknowledges the active alert!
+	hud.HandleHardwareKey(keyCodeMenu, true)
+	if ackedID != "high-1" {
+		t.Fatalf("expected Menu long-press on Alerts to ack high-1, got %q", ackedID)
 	}
 
 	// FrameBytes must always be exact 128x128 RGB565 length (32,768 bytes).

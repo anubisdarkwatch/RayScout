@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -121,9 +122,12 @@ func ReadHotspotCredentials() (ssid, pass string) {
 	return ssid, pass
 }
 
-// ListenButtons watches Linux /dev/input/event0..7 for hardware button presses (EV_KEY value=1).
+// ListenButtons watches Linux /dev/input/event0..7 for hardware button presses & releases.
 // Supports both 32-bit (Orbic ARMv7, 16-byte input_event) and 64-bit (24-byte input_event) kernels.
-func ListenButtons(ctx context.Context, onKey func(code uint16)) {
+// Short presses fire on release (<800ms); Menu button long-presses fire immediately at 800ms hold.
+// Note: On Orbic RC400L, the front Power button emits both event0 (code 116) and event2 (code 110);
+// code 110 is ignored so Power fires once cleanly via code 116 without double-triggering.
+func ListenButtons(ctx context.Context, onKey func(code uint16, longPress bool)) {
 	if onKey == nil {
 		return
 	}
@@ -133,6 +137,8 @@ func ListenButtons(ctx context.Context, onKey func(code uint16)) {
 		evSize = 24
 		typeOff = 16
 	}
+
+	const longPressDur = 800 * time.Millisecond
 
 	for i := 0; i < 8; i++ {
 		path := fmt.Sprintf("/dev/input/event%d", i)
@@ -148,10 +154,22 @@ func ListenButtons(ctx context.Context, onKey func(code uint16)) {
 			}()
 
 			buf := make([]byte, evSize)
-			var lastPress time.Time
+			var (
+				mu          sync.Mutex
+				pressedAt   time.Time
+				pressedCode uint16
+				longFired   bool
+				holdTimer   *time.Timer
+				lastAction  time.Time
+			)
 			for {
 				n, err := file.Read(buf)
 				if err != nil {
+					mu.Lock()
+					if holdTimer != nil {
+						holdTimer.Stop()
+					}
+					mu.Unlock()
 					return
 				}
 				if n < evSize {
@@ -160,15 +178,61 @@ func ListenButtons(ctx context.Context, onKey func(code uint16)) {
 				evType := binary.LittleEndian.Uint16(buf[typeOff : typeOff+2])
 				evCode := binary.LittleEndian.Uint16(buf[typeOff+2 : typeOff+4])
 				evVal := int32(binary.LittleEndian.Uint32(buf[typeOff+4 : typeOff+8]))
-				// EV_KEY == 1, value == 1 (press)
-				if evType == 1 && evVal == 1 {
-					now := time.Now()
-					if now.Sub(lastPress) < 180*time.Millisecond {
-						continue
+				if evType != 1 { // EV_KEY only
+					continue
+				}
+				// Ignore Orbic event2 (powerkey) duplicate code 110 — event0 emits KEY_POWER (116).
+				if evCode == keyCodePowerDup {
+					continue
+				}
+
+				now := time.Now()
+				if evVal == 1 { // Key down
+					mu.Lock()
+					pressedAt = now
+					pressedCode = evCode
+					longFired = false
+					if holdTimer != nil {
+						holdTimer.Stop()
+						holdTimer = nil
 					}
-					lastPress = now
-					log.Printf("lcd: hardware button pressed on %s (keycode=%d)", devPath, evCode)
-					onKey(evCode)
+					// Never arm a long-press action on Power (holding Power triggers hardware shutdown).
+					if evCode != keyCodePower {
+						codeCopy := evCode
+						holdTimer = time.AfterFunc(longPressDur, func() {
+							mu.Lock()
+							if pressedCode != codeCopy || pressedAt.IsZero() {
+								mu.Unlock()
+								return
+							}
+							longFired = true
+							lastAction = time.Now()
+							mu.Unlock()
+							log.Printf("lcd: hardware button LONG press on %s (keycode=%d)", devPath, codeCopy)
+							onKey(codeCopy, true)
+						})
+					}
+					mu.Unlock()
+				} else if evVal == 0 { // Key up
+					mu.Lock()
+					if holdTimer != nil {
+						holdTimer.Stop()
+						holdTimer = nil
+					}
+					wasLong := longFired
+					heldFor := now.Sub(pressedAt)
+					validRelease := !pressedAt.IsZero() && pressedCode == evCode
+					pressedAt = time.Time{}
+					longFired = false
+					debounced := now.Sub(lastAction) < 160*time.Millisecond
+					if validRelease && !wasLong && !debounced && heldFor < longPressDur {
+						lastAction = now
+						mu.Unlock()
+						log.Printf("lcd: hardware button short press on %s (keycode=%d)", devPath, evCode)
+						onKey(evCode, false)
+					} else {
+						mu.Unlock()
+					}
 				}
 			}
 		}(path, f)

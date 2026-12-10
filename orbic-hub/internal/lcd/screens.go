@@ -61,6 +61,7 @@ type Snapshot struct {
 	HotspotSSID       string
 	HotspotPass       string
 	HidePassword      bool
+	Toast             string
 	CoexistRayhunter  bool
 }
 
@@ -79,6 +80,10 @@ func RenderScreen(c *Canvas, screen ScreenID, s Snapshot) {
 		renderWiFi(c, s)
 	default:
 		renderStatus(c, s)
+	}
+	if s.Toast != "" && screen != ScreenSplash {
+		c.DrawCard(10, 92, 108, 20, ColGreenDark, ColGreen)
+		c.DrawStringCenteredIn(s.Toast, 10, 98, 108, ColWhite, 1)
 	}
 }
 
