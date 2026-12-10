@@ -91,7 +91,7 @@ RayScout renders a pure-Go, zero-dependency **5-screen Tactical Cyber-HUD** stra
 | :--- | :--- | :--- |
 | **Menu** (top/side) | Short press | **Next screen** (`Status → Alerts → Node → Wi-Fi → Owl`) / step forward through alerts |
 | **Power** (front) | Short press | **Previous screen** / step backward through alerts (or wake LCD if asleep) |
-| **Menu** (top/side) | **Hold (~0.8s)** | **Status (with open alerts):** **Ack ALL open alerts** (`ALL ACKED`)<br>**Alerts:** Acknowledge single alert (`ALERT ACKED`)<br>**Wi-Fi & Access:** Toggle Hide / Show Password (Video Privacy Mode)<br>**Status (clear) / Node / Owl:** Instant backlight-only stealth LCD sleep |
+| **Menu** (top/side) | **Hold (~0.8s)** | **Status or Alerts (with open alerts):** **Ack ALL open alerts** (`ALL ACKED`)<br>**Wi-Fi & Access:** Toggle Hide / Show Password (Video Privacy Mode)<br>**Status (clear) / Node / Owl:** Instant backlight-only stealth LCD sleep |
 
 Click the **`Orbic LCD`** button in the Web UI (`http://192.168.1.1:8090`) anytime for a live `128×128` screen mirror, remote screen controls, **Keep Rayhunter Top Bar** toggle, optional auto-cycle & battery idle-sleep timers, or to toggle the HUD **OFF** and restore the stock Orbic menu in 1 click.
 

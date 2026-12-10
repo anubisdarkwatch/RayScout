@@ -23,7 +23,7 @@ import (
 	"rayscout/internal/store"
 )
 
-const version = "1.3.5"
+const version = "1.3.6"
 
 func main() {
 	cfgPath := flag.String("config", "/data/rayscout/config.json", "Path to config.json")
