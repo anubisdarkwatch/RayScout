@@ -26,10 +26,10 @@ func TestOwlSplashRendersPixels(t *testing.T) {
 	if nonBlack < 4000 {
 		t.Fatalf("expected crisp 116x116 Owl splash logo, got only %d non-black pixels", nonBlack)
 	}
-	// Bottom margin rows 116..127 should remain pure black.
-	for x := 0; x < Width; x++ {
-		if c.Pixel(x, 124) != ColBlack {
-			t.Fatalf("expected pure black below owl splash at (%d, 124)", x)
+	// Bottom center between the cyan corner brackets should remain pure black.
+	for x := 20; x < Width-20; x++ {
+		if c.Pixel(x, 125) != ColBlack {
+			t.Fatalf("expected pure black between corner brackets at (%d, 125)", x)
 		}
 	}
 }
@@ -74,7 +74,7 @@ func TestLopakaStatusAlertsAndNodeScreens(t *testing.T) {
 		t.Fatalf("ScreenStatus missing Lopaka colors: green=%v cyan=%v", foundGreen, foundCyan)
 	}
 
-	// Screen 3: Alerts (HIGH ALERT in red + title in cyan)
+	// Screen 3: Alerts (HIGH ALERT banner in red + white title inside alert card)
 	snap.AlertsOpen = 3
 	snap.MaxSeverity = model.SeverityHigh
 	snap.Alerts = []model.Alert{
@@ -83,20 +83,20 @@ func TestLopakaStatusAlertsAndNodeScreens(t *testing.T) {
 			Timestamp: time.Date(2026, 12, 10, 12, 44, 0, 0, time.UTC),
 			Severity:  model.SeverityHigh,
 			Category:  "rayhunter",
-			Title:     "Fake Cell Detected",
+			Title:     "EFF Rayhunter Cellular Warning",
 		},
 	}
 	RenderScreen(&c, ScreenAlerts, snap)
 	foundRed := false
-	for y := 36; y < 43; y++ {
+	for y := 17; y < 36; y++ {
 		for x := 0; x < Width; x++ {
-			if c.Pixel(x, y) == ColRed {
+			if c.Pixel(x, y) == ColRed || c.Pixel(x, y) == ColRedBright {
 				foundRed = true
 			}
 		}
 	}
 	if !foundRed {
-		t.Fatalf("ScreenAlerts expected red HIGH ALERT header at y=36..42")
+		t.Fatalf("ScreenAlerts expected red HIGH ALERT banner at y=17..35")
 	}
 
 	// Screen 4: Node Info
@@ -207,27 +207,28 @@ func TestExportPreviewGrid(t *testing.T) {
 		return
 	}
 	snap := Snapshot{
-		NodeName:         "RayScout-Orbic4",
-		WiFi:             142,
+		NodeName:         "RayScout-Orbic-3",
+		WiFi:             190,
 		BLE:              38,
 		Cell:             6,
 		AlertsOpen:       0,
 		BatteryPct:       84,
-		Carrier:          "HOLOGRAM",
+		BatteryPlugged:   true,
+		Carrier:          "Verizon Wireless Hologram",
 		CellTech:         "LTE",
 		MeshPeers:        2,
 		GPSValid:         true,
 		RayhunterOK:      true,
-		QMDLBytes:        12 * 1024 * 1024,
+		QMDLBytes:        19 * 1024 * 1024,
 		CoexistRayhunter: true,
 	}
 	alertSnap := snap
 	alertSnap.AlertsOpen = 3
 	alertSnap.MaxSeverity = model.SeverityHigh
 	alertSnap.Alerts = []model.Alert{
-		{ID: "a1", Timestamp: time.Date(2026, 12, 10, 12, 44, 0, 0, time.Local), Severity: model.SeverityHigh, Title: "Fake Cell Detected"},
-		{ID: "a2", Timestamp: time.Date(2026, 12, 10, 12, 40, 0, 0, time.Local), Severity: model.SeverityWarn, Title: "Flock ALPR Camera"},
-		{ID: "a3", Timestamp: time.Date(2026, 12, 10, 12, 35, 0, 0, time.Local), Severity: model.SeverityWarn, Title: "Co-Moving BLE Tag"},
+		{ID: "a1", Timestamp: time.Date(2026, 12, 10, 12, 44, 0, 0, time.Local), Severity: model.SeverityHigh, Category: "rayhunter", Title: "EFF Rayhunter Cellular Warning"},
+		{ID: "a2", Timestamp: time.Date(2026, 12, 10, 12, 40, 0, 0, time.Local), Severity: model.SeverityWarn, Category: "alpr", Title: "Flock ALPR Camera"},
+		{ID: "a3", Timestamp: time.Date(2026, 12, 10, 12, 35, 0, 0, time.Local), Severity: model.SeverityWarn, Category: "tracker", Title: "Co-Moving BLE Tag"},
 	}
 
 	screens := []struct {

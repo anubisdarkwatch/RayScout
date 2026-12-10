@@ -7,14 +7,14 @@ import (
 	"rayscout/internal/model"
 )
 
-// ScreenID identifies one of the 4 Lopaka-designed Orbic LCD screens.
+// ScreenID identifies one of the 4 Orbic RC400L LCD HUD screens.
 type ScreenID int
 
 const (
-	ScreenSplash ScreenID = 0 // Lopaka drawScreen_1: 116x116 RayScout Owl Logo
-	ScreenStatus ScreenID = 1 // Lopaka drawScreen_2: Main Status (ALL CLEAR, W/B/C, ALR/BAT)
-	ScreenAlerts ScreenID = 2 // Lopaka drawScreen_3: Active Alert Details
-	ScreenNode   ScreenID = 3 // Lopaka drawScreen_4: Node / LTE / Mesh / GPS / QMDL
+	ScreenSplash ScreenID = 0 // Screen 1: 116x116 RayScout Owl Logo + tactical corner frame
+	ScreenStatus ScreenID = 1 // Screen 2: Tactical Status Banner + Wi-Fi/BLE/Cell tiles + ALR/BAT bar
+	ScreenAlerts ScreenID = 2 // Screen 3: Active Alert Detail Card (auto-pops on HIGH alert)
+	ScreenNode   ScreenID = 3 // Screen 4: Node / LTE Carrier / Mesh / GPS / Battery / QMDL
 )
 
 const ScreenCount = 4
@@ -58,7 +58,7 @@ type Snapshot struct {
 	CoexistRayhunter  bool
 }
 
-// RenderScreen renders the requested Lopaka screen into c using live Snapshot data.
+// RenderScreen renders the requested Orbic tactical screen into c using live Snapshot data.
 func RenderScreen(c *Canvas, screen ScreenID, s Snapshot) {
 	switch screen {
 	case ScreenSplash:
@@ -74,9 +74,9 @@ func RenderScreen(c *Canvas, screen ScreenID, s Snapshot) {
 	}
 }
 
-// drawTopBar renders a sleek 12px status bar in rows 0..11 when full-screen mode is used
-// (or leaves rows 0..15 painted with a representative status preview for the Web UI while
-// the hardware writer skips rows 0..15 in Rayhunter Coexist mode).
+// drawTopBar renders a sleek status strip in rows 0..11 when full-screen mode is active,
+// or a representative thin strip in the in-memory Web UI preview while the Linux hardware
+// writer preserves rows 0..15 untouched for EFF Rayhunter's own native green/red bar.
 func drawTopBar(c *Canvas, s Snapshot) {
 	barCol := ColGreen
 	if s.MaxSeverity == model.SeverityHigh || s.RayhunterHigh > 0 {
@@ -85,96 +85,274 @@ func drawTopBar(c *Canvas, s Snapshot) {
 		barCol = ColAmber
 	}
 	if s.CoexistRayhunter {
-		// Hardware writer seeks to row 16 so EFF Rayhunter's own native strip stays untouched.
-		// In the in-memory frame (used for Web UI preview), render a subtle matching strip.
-		c.FillRect(0, 0, Width, 12, barCol)
-		c.FillRect(0, 12, Width, 4, ColBlack)
+		// In Web UI preview, show a thin top bar mimicking EFF Rayhunter's live indicator.
+		c.FillRect(0, 0, Width, 4, barCol)
+		c.FillRect(0, 4, Width, RayhunterStripHeight-4, ColBlack)
 		return
 	}
-	c.FillRect(0, 0, Width, 10, barCol)
-	c.FillRect(0, 10, Width, 6, ColBlack)
+	c.FillRect(0, 0, Width, 12, ColCard)
+	c.FillRect(0, 0, Width, 2, barCol)
+	c.DrawString("RAYSCOUT", 5, 4, ColCyan, 1)
+	rhTag := "RH:OK"
+	rhCol := ColGreen
+	if !s.RayhunterOK {
+		rhTag = "RH:--"
+		rhCol = ColDim
+	} else if s.RayhunterHigh > 0 {
+		rhTag = "RH:HI"
+		rhCol = ColRed
+	} else if s.RayhunterWarnings > 0 {
+		rhTag = "RH:WN"
+		rhCol = ColAmber
+	}
+	c.DrawString(rhTag, Width-MeasureString(rhTag, 1)-5, 4, rhCol, 1)
+	c.DrawHLine(0, 13, Width, ColBorder)
 }
 
 func drawPageDots(c *Canvas, active ScreenID) {
-	// 3 subtle page dots for operational screens (Status, Alerts, Node) at y=119.
-	dotW := 10
-	gap := 6
-	totalW := 3*dotW + 2*gap
+	// 4 sleek bottom page bars (Status, Alerts, Node, Owl) centered at y=120.
+	order := []ScreenID{ScreenStatus, ScreenAlerts, ScreenNode, ScreenSplash}
+	dotW := 12
+	gap := 5
+	totalW := len(order)*dotW + (len(order)-1)*gap
 	startX := (Width - totalW) / 2
-	for i := 0; i < 3; i++ {
+	for i, sc := range order {
 		col := ColDim
-		if ScreenID(i+1) == active {
+		h := 2
+		y := 121
+		if sc == active {
 			col = ColCyan
+			h = 3
+			y = 120
 		}
-		c.FillRect(startX+i*(dotW+gap), 119, dotW, 2, col)
+		c.FillRect(startX+i*(dotW+gap), y, dotW, h, col)
 	}
 }
 
-// renderSplash implements Lopaka drawScreen_1:
-// 116x116 RayScout Owl Logo centered at (6, 0) on pure black.
+// drawBatteryIcon draws a crisp 15x9 pixel battery gauge with color-coded fill bar.
+func drawBatteryIcon(c *Canvas, x, y, pct int, plugged bool) {
+	bodyW := 13
+	bodyH := 9
+	borderCol := ColCyan
+	fillCol := ColGreen
+	if pct >= 0 && pct <= 20 {
+		fillCol = ColRed
+		borderCol = ColRedBright
+	} else if pct >= 0 && pct <= 40 {
+		fillCol = ColAmber
+	}
+	// Outer battery shell + right terminal nub
+	c.DrawRect(x, y, bodyW, bodyH, borderCol)
+	c.FillRect(x+bodyW, y+2, 2, bodyH-4, borderCol)
+
+	if pct > 0 {
+		clamped := pct
+		if clamped > 100 {
+			clamped = 100
+		}
+		fillW := (clamped*(bodyW-4) + 50) / 100
+		if fillW < 1 {
+			fillW = 1
+		}
+		if fillW > bodyW-4 {
+			fillW = bodyW - 4
+		}
+		c.FillRect(x+2, y+2, fillW, bodyH-4, fillCol)
+	}
+	if plugged {
+		// Tiny white bolt dot in center when charging on USB
+		c.SetPixel(x+6, y+3, ColWhite)
+		c.SetPixel(x+5, y+4, ColWhite)
+		c.SetPixel(x+6, y+4, ColWhite)
+		c.SetPixel(x+7, y+4, ColWhite)
+		c.SetPixel(x+6, y+5, ColWhite)
+	}
+}
+
+// drawShieldIcon draws a tiny 7x7 checkmark/shield glyph.
+func drawShieldIcon(c *Canvas, x, y int, col uint16) {
+	c.DrawHLine(x+1, y, 5, col)
+	c.DrawVLine(x, y+1, 3, col)
+	c.DrawVLine(x+6, y+1, 3, col)
+	c.SetPixel(x+1, y+4, col)
+	c.SetPixel(x+5, y+4, col)
+	c.SetPixel(x+2, y+5, col)
+	c.SetPixel(x+4, y+5, col)
+	c.SetPixel(x+3, y+6, col)
+	// Tiny checkmark inside
+	c.SetPixel(x+2, y+3, ColWhite)
+	c.SetPixel(x+3, y+4, ColWhite)
+	c.SetPixel(x+4, y+2, ColWhite)
+}
+
+// drawWarnIcon draws a tiny 7x7 warning triangle with '!'.
+func drawWarnIcon(c *Canvas, x, y int, col uint16) {
+	c.SetPixel(x+3, y, col)
+	c.SetPixel(x+2, y+1, col)
+	c.SetPixel(x+4, y+1, col)
+	c.SetPixel(x+1, y+2, col)
+	c.SetPixel(x+5, y+2, col)
+	c.SetPixel(x+1, y+3, col)
+	c.SetPixel(x+5, y+3, col)
+	c.SetPixel(x, y+4, col)
+	c.SetPixel(x+6, y+4, col)
+	c.SetPixel(x, y+5, col)
+	c.SetPixel(x+6, y+5, col)
+	c.DrawHLine(x, y+6, 7, col)
+	// Exclamation point
+	c.DrawVLine(x+3, y+2, 2, ColWhite)
+	c.SetPixel(x+3, y+5, ColWhite)
+}
+
+// drawSignalBars draws 4 ascending cellular signal bars (11x8).
+func drawSignalBars(c *Canvas, x, y int, active bool) {
+	col := ColCyan
+	if !active {
+		col = ColDim
+	}
+	c.FillRect(x, y+6, 2, 2, col)
+	c.FillRect(x+3, y+4, 2, 4, col)
+	c.FillRect(x+6, y+2, 2, 6, col)
+	c.FillRect(x+9, y, 2, 8, col)
+}
+
+// renderSplash renders Screen 1: the 116x116 RayScout Owl Logo framed by crisp cyan HUD brackets.
 func renderSplash(c *Canvas) {
 	c.Fill(ColBlack)
 	px, w, h := loadOwlLogo()
 	if len(px) > 0 {
-		c.DrawRGB565Bitmap(6, 0, w, h, px)
-		return
+		c.DrawRGB565Bitmap(6, 4, w, h, px)
+	} else {
+		c.DrawStringCentered("RAYSCOUT", 54, ColCyan, 2)
 	}
-	// Fallback if image decode ever fails.
-	c.DrawStringCentered("RAYSCOUT", 52, ColCyan, 2)
+	// Subtle tactical L-brackets in the 4 corners of the 128x128 display.
+	const b = 10
+	c.DrawHLine(2, 2, b, ColCyan)
+	c.DrawVLine(2, 2, b, ColCyan)
+	c.DrawHLine(Width-2-b, 2, b, ColCyan)
+	c.DrawVLine(Width-3, 2, b, ColCyan)
+	c.DrawHLine(2, Height-3, b, ColCyan)
+	c.DrawVLine(2, Height-2-b, b, ColCyan)
+	c.DrawHLine(Width-2-b, Height-3, b, ColCyan)
+	c.DrawVLine(Width-3, Height-2-b, b, ColCyan)
 }
 
-// renderStatus implements Lopaka drawScreen_2:
+// renderStatus renders Screen 2:
 //
-//	y=21: ALL CLEAR (0x0761 green; shifts to amber WARN ALERT / red HIGH ALERT)
-//	y=50: W:142  B:38  C:6 (0x05FA cyan)
-//	y=78: ALR:0   BAT:84% (0x05FA cyan)
+//	[y=17..35]  Status banner pill (ALL CLEAR / WARN ALERT / HIGH ALERT + icon)
+//	[y=40..75]  3 side-by-side metric tiles (WIFI / BLE / CELL)
+//	[y=81..111] Bottom telemetry bar (ALR badge + Battery gauge %)
+//	[y=120]     Page indicator bars
 func renderStatus(c *Canvas, s Snapshot) {
 	c.Fill(ColBlack)
 	drawTopBar(c, s)
 
+	// 1. Top Threat Status Pill
 	headline := "ALL CLEAR"
 	headCol := ColGreen
+	pillFill := ColGreenDark
+	pillBorder := ColGreen
+	isThreat := false
 	if s.MaxSeverity == model.SeverityHigh || s.RayhunterHigh > 0 {
 		headline = "HIGH ALERT"
-		headCol = ColRed
+		headCol = ColRedBright
+		pillFill = ColRedDark
+		pillBorder = ColRed
+		isThreat = true
 	} else if s.MaxSeverity == model.SeverityWarn || s.RayhunterWarnings > 0 {
 		headline = "WARN ALERT"
 		headCol = ColAmber
+		pillFill = ColAmberDark
+		pillBorder = ColAmber
+		isThreat = true
 	}
-	c.DrawStringCentered(headline, 21, headCol, 1)
+	c.DrawCard(5, 17, 118, 19, pillFill, pillBorder)
+	tw := MeasureString(headline, 1)
+	totalW := 10 + tw
+	startX := 5 + (118-totalW)/2
+	if isThreat {
+		drawWarnIcon(c, startX, 23, pillBorder)
+	} else {
+		drawShieldIcon(c, startX, 23, pillBorder)
+	}
+	c.DrawString(headline, startX+10, 23, headCol, 1)
 
-	countsLine := fmt.Sprintf("W:%d  B:%d  C:%d", s.WiFi, s.BLE, s.Cell)
-	if len(countsLine) > 19 {
-		countsLine = fmt.Sprintf("W:%d B:%d C:%d", s.WiFi, s.BLE, s.Cell)
+	// 2. Three Tactical Metric Tiles: WIFI | BLE | CELL
+	tiles := []struct {
+		label string
+		val   string
+		col   uint16
+	}{
+		{"WIFI", formatCompactCount(s.WiFi), ColCyan},
+		{"BLE", formatCompactCount(s.BLE), ColSky},
+		{"CELL", formatCompactCount(s.Cell), ColGreen},
 	}
-	c.DrawStringCentered(countsLine, 50, ColCyan, 1)
+	tileW := 36
+	tileGap := 5
+	tileX0 := 5
+	for i, t := range tiles {
+		tx := tileX0 + i*(tileW+tileGap)
+		c.DrawCard(tx, 41, tileW, 35, ColCard, ColBorder)
+		// Colored 2px top accent bar inside each tile
+		c.FillRect(tx+2, 42, tileW-4, 2, t.col)
+		c.DrawStringCenteredIn(t.label, tx, 48, tileW, t.col, 1)
+		c.DrawStringCenteredIn(t.val, tx, 61, tileW, ColWhite, 1)
+	}
 
-	alrBatt := fmt.Sprintf("ALR:%d   BAT:%s", s.AlertsOpen, formatBattery(s.BatteryPct, s.BatteryPlugged))
-	if len(alrBatt) > 19 {
-		alrBatt = fmt.Sprintf("ALR:%d  BAT:%s", s.AlertsOpen, formatBattery(s.BatteryPct, s.BatteryPlugged))
+	// 3. Bottom Bar: Alerts + Battery Gauge
+	c.DrawCard(5, 82, 118, 30, ColCard, ColBorder)
+	c.DrawVLine(58, 86, 22, ColBorder)
+
+	// Left half: Open Alerts
+	c.DrawStringCenteredIn("ALERTS", 7, 86, 49, ColDim, 1)
+	alrCol := ColGreen
+	if s.AlertsOpen > 0 {
+		alrCol = ColAmber
+		if s.MaxSeverity == model.SeverityHigh || s.RayhunterHigh > 0 {
+			alrCol = ColRedBright
+		}
 	}
-	if len(alrBatt) > 19 {
-		alrBatt = fmt.Sprintf("ALR:%d BAT:%s", s.AlertsOpen, formatBattery(s.BatteryPct, s.BatteryPlugged))
-	}
-	c.DrawStringCentered(alrBatt, 78, ColCyan, 1)
+	c.DrawStringCenteredIn(fmt.Sprintf("%d", s.AlertsOpen), 7, 98, 49, alrCol, 1)
+
+	// Right half: Battery Icon + %
+	c.DrawStringCenteredIn("BATTERY", 60, 86, 61, ColDim, 1)
+	battTxt := formatBatteryPlain(s.BatteryPct)
+	bw := 18 + MeasureString(battTxt, 1)
+	bx := 60 + (61-bw)/2
+	drawBatteryIcon(c, bx, 97, s.BatteryPct, s.BatteryPlugged)
+	c.DrawString(battTxt, bx+18, 98, ColWhite, 1)
 
 	drawPageDots(c, ScreenStatus)
 }
 
-// renderAlerts implements Lopaka drawScreen_3:
+// renderAlerts renders Screen 3:
 //
-//	y=36: HIGH ALERT (red/amber/cyan depending on severity)
-//	y=58: Fake Cell Detected (alert title in 0x05FA cyan)
-//	y=81: 12:44  #1 of 3 (timestamp + alert index in 0x05FA cyan)
+//	[y=17..35]  Severity Banner Pill (HIGH ALERT / WARN ALERT / NO ALERTS)
+//	[y=41..86]  Main Alert Card (Category tag + 2-line wrapped title)
+//	[y=91..111] Footer Pill (Timestamp + #1 / N counter)
 func renderAlerts(c *Canvas, s Snapshot) {
 	c.Fill(ColBlack)
 	drawTopBar(c, s)
 
 	list := selectDisplayAlerts(s.Alerts)
 	if len(list) == 0 {
-		c.DrawStringCentered("NO ALERTS", 36, ColGreen, 1)
-		c.DrawStringCentered("Spectrum Clear", 58, ColCyan, 1)
-		c.DrawStringCentered("Passive Watch Active", 81, ColDim, 1)
+		c.DrawCard(5, 17, 118, 19, ColGreenDark, ColGreen)
+		tw := MeasureString("NO ALERTS", 1)
+		sx := 5 + (118-(10+tw))/2
+		drawShieldIcon(c, sx, 23, ColGreen)
+		c.DrawString("NO ALERTS", sx+10, 23, ColGreen, 1)
+
+		c.DrawCard(5, 42, 118, 44, ColCard, ColBorder)
+		c.DrawStringCenteredIn("Spectrum Clear", 5, 53, 118, ColWhite, 1)
+		c.DrawStringCenteredIn("Passive Watch Active", 5, 67, 118, ColCyan, 1)
+
+		c.DrawCard(5, 92, 118, 20, ColCardAlt, ColBorder)
+		rhLine := "Rayhunter: Active"
+		if !s.RayhunterOK {
+			rhLine = "Rayhunter: Standby"
+		}
+		c.DrawStringCenteredIn(rhLine, 5, 98, 118, ColDim, 1)
+
 		drawPageDots(c, ScreenAlerts)
 		return
 	}
@@ -188,79 +366,128 @@ func renderAlerts(c *Canvas, s Snapshot) {
 
 	sevText := "INFO ALERT"
 	sevCol := ColCyan
+	pillFill := ColCyanDark
+	pillBorder := ColCyan
 	switch al.Severity {
 	case model.SeverityHigh:
 		sevText = "HIGH ALERT"
-		sevCol = ColRed
+		sevCol = ColRedBright
+		pillFill = ColRedDark
+		pillBorder = ColRed
 	case model.SeverityWarn:
 		sevText = "WARN ALERT"
 		sevCol = ColAmber
+		pillFill = ColAmberDark
+		pillBorder = ColAmber
 	}
-	c.DrawStringCentered(sevText, 36, sevCol, 1)
+
+	// 1. Severity Header Banner
+	c.DrawCard(5, 17, 118, 19, pillFill, pillBorder)
+	tw := MeasureString(sevText, 1)
+	sx := 5 + (118-(10+tw))/2
+	drawWarnIcon(c, sx, 23, pillBorder)
+	c.DrawString(sevText, sx+10, 23, sevCol, 1)
+
+	// 2. Main Alert Detail Card
+	c.DrawCard(5, 41, 118, 46, ColCard, pillBorder)
+	cat := strings.ToUpper(strings.ReplaceAll(cleanASCII(al.Category), "_", " "))
+	if cat == "" {
+		cat = "RF ALERT"
+	}
+	c.DrawStringCenteredIn(cat, 5, 46, 118, ColCyan, 1)
+	c.DrawHLine(14, 56, 100, ColBorder)
 
 	title := cleanASCII(al.Title)
 	if title == "" {
-		title = strings.ToUpper(cleanASCII(al.Category))
+		title = "RF Anomaly Detected"
 	}
-	if title == "" {
-		title = "RF Anomaly"
-	}
-	line1, line2 := wrapTwoLines(title, 19)
+	line1, line2 := wrapTwoLines(title, 18)
 	if line2 == "" {
-		c.DrawStringCentered(line1, 58, ColCyan, 1)
+		c.DrawStringCenteredIn(line1, 5, 67, 118, ColWhite, 1)
 	} else {
-		c.DrawStringCentered(line1, 53, ColCyan, 1)
-		c.DrawStringCentered(line2, 64, ColCyan, 1)
+		c.DrawStringCenteredIn(line1, 5, 61, 118, ColWhite, 1)
+		c.DrawStringCenteredIn(line2, 5, 73, 118, ColWhite, 1)
 	}
 
+	// 3. Footer Meta Pill (Time + Alert Counter)
+	c.DrawCard(5, 92, 118, 20, ColCardAlt, ColBorder)
 	ts := "--:--"
 	if !al.Timestamp.IsZero() {
 		ts = al.Timestamp.Local().Format("15:04")
 	}
-	meta := fmt.Sprintf("%s  #%d of %d", ts, idx+1, len(list))
-	c.DrawStringCentered(meta, 81, ColCyan, 1)
+	c.DrawString(ts, 12, 98, ColCyan, 1)
+	cntStr := fmt.Sprintf("#%d of %d", idx+1, len(list))
+	c.DrawString(cntStr, 116-MeasureString(cntStr, 1), 98, ColWhite, 1)
 
 	drawPageDots(c, ScreenAlerts)
 }
 
-// renderNode implements Lopaka drawScreen_4:
+// renderNode renders Screen 4:
 //
-//	y=18: RayScout-Orbic4 (node name)
-//	y=37: LTE: HOLOGRAM   (tech + carrier)
-//	y=58: MESH:2  GPS:FIX (mesh peers + GPS state)
-//	y=83: BAT:84%  QMDL:12M (battery + QMDL capture size)
+//	[y=17..33]  Node Name Banner Pill
+//	[y=37..57]  Cellular Tech + Carrier Card (with 4-bar signal icon)
+//	[y=62..85]  Split Cards: MESH peers | GPS fix
+//	[y=90..112] Bottom Card: Battery Gauge + QMDL Capture Size
 func renderNode(c *Canvas, s Snapshot) {
 	c.Fill(ColBlack)
 	drawTopBar(c, s)
 
+	// 1. Node Name Banner
 	name := cleanASCII(strings.TrimSpace(s.NodeName))
 	if name == "" {
 		name = "RayScout-Orbic"
 	}
-	// Shorten default long suffix gracefully to keep clean bezel margins on 128px.
-	if len(name) > 19 {
+	if len(name) > 18 {
 		name = strings.Replace(name, "-RC400L", "", 1)
 	}
-	c.DrawStringCentered(name, 18, ColCyan, 1)
+	c.DrawCard(5, 17, 118, 17, ColCyanDark, ColCyan)
+	c.DrawStringCenteredIn(name, 5, 22, 118, ColWhite, 1)
 
+	// 2. Cellular Carrier Card
 	tech := cleanASCII(strings.ToUpper(strings.TrimSpace(s.CellTech)))
 	if tech == "" {
 		tech = "LTE"
 	}
-	carrier := formatCarrierShort(s.Carrier, s.RayhunterOK, 19-len(tech)-2)
-	c.DrawStringCentered(fmt.Sprintf("%s: %s", tech, carrier), 37, ColCyan, 1)
+	hasCell := strings.TrimSpace(s.Carrier) != "" || s.Cell > 0
+	carrier := formatCarrierShort(s.Carrier, s.RayhunterOK, 12)
+	c.DrawCard(5, 38, 118, 20, ColCard, ColBorder)
+	drawSignalBars(c, 9, 44, hasCell)
+	c.DrawString(tech+":", 23, 45, ColCyan, 1)
+	c.DrawString(carrier, 23+MeasureString(tech+":", 1)+2, 45, ColWhite, 1)
 
+	// 3. Split Row: MESH | GPS
+	c.DrawCard(5, 62, 57, 24, ColCard, ColBorder)
+	c.DrawStringCenteredIn("MESH", 5, 65, 57, ColDim, 1)
+	meshCol := ColWhite
+	if s.MeshPeers > 0 {
+		meshCol = ColGreen
+	}
+	c.DrawStringCenteredIn(fmt.Sprintf("%d", s.MeshPeers), 5, 75, 57, meshCol, 1)
+
+	c.DrawCard(66, 62, 57, 24, ColCard, ColBorder)
+	c.DrawStringCenteredIn("GPS", 66, 65, 57, ColDim, 1)
 	gpsStr := "NO"
+	gpsCol := ColDim
 	if s.GPSValid {
 		gpsStr = "FIX"
+		gpsCol = ColGreen
 	}
-	c.DrawStringCentered(fmt.Sprintf("MESH:%d  GPS:%s", s.MeshPeers, gpsStr), 58, ColCyan, 1)
+	c.DrawStringCenteredIn(gpsStr, 66, 75, 57, gpsCol, 1)
 
-	battQmdl := fmt.Sprintf("BAT:%s  QMDL:%s", formatBattery(s.BatteryPct, s.BatteryPlugged), formatBytesShort(s.QMDLBytes))
-	if len(battQmdl) > 19 {
-		battQmdl = fmt.Sprintf("BAT:%s QMDL:%s", formatBattery(s.BatteryPct, s.BatteryPlugged), formatBytesShort(s.QMDLBytes))
-	}
-	c.DrawStringCentered(battQmdl, 83, ColCyan, 1)
+	// 4. Bottom Row: Battery + QMDL Size
+	c.DrawCard(5, 90, 118, 22, ColCardAlt, ColBorder)
+	c.DrawVLine(64, 93, 16, ColBorder)
+
+	// Left: Battery icon + %
+	battTxt := formatBatteryPlain(s.BatteryPct)
+	bw := 17 + MeasureString(battTxt, 1)
+	bx := 6 + (57-bw)/2
+	drawBatteryIcon(c, bx, 96, s.BatteryPct, s.BatteryPlugged)
+	c.DrawString(battTxt, bx+17, 97, ColWhite, 1)
+
+	// Right: QMDL size
+	qmdlStr := "Q:" + formatBytesShort(s.QMDLBytes)
+	c.DrawStringCenteredIn(qmdlStr, 66, 97, 56, ColCyan, 1)
 
 	drawPageDots(c, ScreenNode)
 }
@@ -269,7 +496,6 @@ func selectDisplayAlerts(all []model.Alert) []model.Alert {
 	if len(all) == 0 {
 		return nil
 	}
-	// Prefer unacknowledged alerts first so open threats always take priority.
 	open := make([]model.Alert, 0, len(all))
 	for _, a := range all {
 		if !a.Acked {
@@ -282,12 +508,19 @@ func selectDisplayAlerts(all []model.Alert) []model.Alert {
 	return all
 }
 
-func formatBattery(pct int, plugged bool) string {
+func formatCompactCount(n int) string {
+	if n >= 10000 {
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	if n >= 1000 {
+		return fmt.Sprintf("%.1fk", float64(n)/1000.0)
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+func formatBatteryPlain(pct int) string {
 	if pct < 0 {
 		return "--"
-	}
-	if plugged {
-		return fmt.Sprintf("%d%%+", pct)
 	}
 	return fmt.Sprintf("%d%%", pct)
 }
@@ -341,7 +574,7 @@ func wrapTwoLines(s string, maxChars int) (string, string) {
 }
 
 // formatCarrierShort trims verbose carrier names ("VERIZON WIRELESS HOLOGRAM" -> "VZW/HOLOGRAM")
-// so they fit comfortably with bezel margin on the 128px screen.
+// so they fit comfortably inside the cellular carrier card.
 func formatCarrierShort(raw string, rayhunterOK bool, maxLen int) string {
 	c := strings.Join(strings.Fields(cleanASCII(strings.ToUpper(raw))), " ")
 	if c == "" {
@@ -351,7 +584,7 @@ func formatCarrierShort(raw string, rayhunterOK bool, maxLen int) string {
 		return "SEARCHING"
 	}
 	if maxLen < 6 {
-		maxLen = 14
+		maxLen = 12
 	}
 	if len(c) <= maxLen {
 		return c

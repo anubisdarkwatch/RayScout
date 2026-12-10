@@ -17,15 +17,25 @@ const (
 	RayhunterStripHeight = 16
 )
 
-// Exact RGB565 colors matching the Lopaka Pro RayScout Orbic screens.
+// Tactical Cyber-HUD RGB565 color palette tuned for the Orbic ST7735S 128x128 panel.
 const (
-	ColBlack uint16 = 0x0000
-	ColGreen uint16 = 0x0761 // Lopaka ALL CLEAR green
-	ColCyan  uint16 = 0x05FA // Lopaka telemetry cyan
-	ColAmber uint16 = 0xFCE0 // WARN alert amber
-	ColRed   uint16 = 0xF800 // HIGH / Stingray alert red
-	ColDim   uint16 = 0x39E7 // Subtle muted gray for page dots / dividers
-	ColWhite uint16 = 0xFFFF
+	ColBlack      uint16 = 0x0000
+	ColBg         uint16 = 0x0000
+	ColCard       uint16 = 0x08A3 // Deep tactical navy card fill (#09141C)
+	ColCardAlt    uint16 = 0x10C4 // Slightly lifted card fill (#101A24)
+	ColBorder     uint16 = 0x1A6B // Crisp muted cyan-slate border (#1C4D5C)
+	ColGreen      uint16 = 0x0761 // Lopaka ALL CLEAR vivid green
+	ColGreenDark  uint16 = 0x0240 // Deep emerald pill fill
+	ColCyan       uint16 = 0x05FA // Lopaka telemetry cyan
+	ColCyanDark   uint16 = 0x01C6 // Deep cyan pill fill
+	ColSky        uint16 = 0x3E5F // Bright sky-blue accent (BLE)
+	ColAmber      uint16 = 0xFCE0 // WARN alert amber
+	ColAmberDark  uint16 = 0x4140 // Deep amber pill fill
+	ColRed        uint16 = 0xF800 // HIGH / Stingray alert red
+	ColRedBright  uint16 = 0xFA28 // High-contrast coral red text
+	ColRedDark    uint16 = 0x3800 // Deep crimson pill fill
+	ColDim        uint16 = 0x7BEF // Crisp readable slate gray for labels / inactive dots
+	ColWhite      uint16 = 0xFFFF // Pure white primary values
 )
 
 //go:embed owl_116.jpg
@@ -119,6 +129,75 @@ func (c *Canvas) FillRect(x, y, w, h int, color uint16) {
 // DrawHLine draws a horizontal 1px line.
 func (c *Canvas) DrawHLine(x, y, w int, color uint16) {
 	c.FillRect(x, y, w, 1, color)
+}
+
+// DrawVLine draws a vertical 1px line.
+func (c *Canvas) DrawVLine(x, y, h int, color uint16) {
+	c.FillRect(x, y, 1, h, color)
+}
+
+// DrawRect draws a 1px rectangle outline.
+func (c *Canvas) DrawRect(x, y, w, h int, color uint16) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	c.DrawHLine(x, y, w, color)
+	c.DrawHLine(x, y+h-1, w, color)
+	c.DrawVLine(x, y, h, color)
+	c.DrawVLine(x+w-1, y, h, color)
+}
+
+// FillRoundRect draws a filled chamfered/rounded-corner rectangle (1px clipped corners).
+func (c *Canvas) FillRoundRect(x, y, w, h int, color uint16) {
+	if w <= 2 || h <= 2 {
+		c.FillRect(x, y, w, h, color)
+		return
+	}
+	c.FillRect(x+1, y, w-2, 1, color)
+	c.FillRect(x, y+1, w, h-2, color)
+	c.FillRect(x+1, y+h-1, w-2, 1, color)
+}
+
+// DrawRoundRect draws a 1px chamfered/rounded-corner border.
+func (c *Canvas) DrawRoundRect(x, y, w, h int, color uint16) {
+	if w <= 2 || h <= 2 {
+		c.DrawRect(x, y, w, h, color)
+		return
+	}
+	c.DrawHLine(x+1, y, w-2, color)
+	c.DrawHLine(x+1, y+h-1, w-2, color)
+	c.DrawVLine(x, y+1, h-2, color)
+	c.DrawVLine(x+w-1, y+1, h-2, color)
+}
+
+// DrawCard draws a filled rounded card with a crisp 1px border.
+func (c *Canvas) DrawCard(x, y, w, h int, fill, border uint16) {
+	c.FillRoundRect(x, y, w, h, fill)
+	c.DrawRoundRect(x, y, w, h, border)
+}
+
+// DrawStringCenteredIn draws text horizontally centered inside the box [x, x+w).
+func (c *Canvas) DrawStringCenteredIn(s string, x, y, w int, color uint16, scale int) {
+	if scale < 1 {
+		scale = 1
+	}
+	maxChars := (w - 4) / (6 * scale)
+	if maxChars < 1 {
+		maxChars = 1
+	}
+	if len(s) > maxChars {
+		if maxChars > 2 {
+			s = s[:maxChars-1] + "."
+		} else {
+			s = s[:maxChars]
+		}
+	}
+	tw := MeasureString(s, scale)
+	tx := x + (w-tw)/2
+	if tx < x {
+		tx = x
+	}
+	c.DrawString(s, tx, y, color, scale)
 }
 
 // DrawRGB565Bitmap blits an RGB565 pixel array at (x, y).
