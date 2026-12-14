@@ -168,11 +168,11 @@ From `http://192.168.1.1:8090`, you can either **download files straight to your
 
 Adding a XIAO ESP32-S3 takes ~2 minutes and unlocks **BLE 5.0**, **2.4 GHz Wi-Fi probe requests**, **deauth flood detection**, and (on the Wio-SX1262 kit) **915 MHz LoRa**.
 
-### 1. Zero-Code Wi-Fi Setup (Captive Portal — Recommended)
-Pre-built XIAO `.bin` firmwares from **GitHub Releases** need **zero coding**:
-1. Power on your freshly flashed XIAO ESP32-S3 (or hold the `B` BOOT button during power-on).
-2. Connect your phone to the **`RayScout-Setup`** Wi-Fi network and open **`http://192.168.4.1`**.
-3. Enter your Orbic's 2.4 GHz Wi-Fi SSID & password and tap **Save & Reboot** (stored permanently in ESP32 NVS flash).
+### 1. Zero-Code Wi-Fi Setup (WPA2 Captive Portal — Recommended)
+Pre-built XIAO `.bin` firmwares from the **Web Flasher** and **GitHub Releases** need **zero coding**:
+1. Power on your freshly flashed XIAO ESP32-S3 (once configured, hold the `B` BOOT button during power-on to intentionally re-enter setup — configured nodes will **not** auto-open the Setup AP if your Orbic is turned off or out of range).
+2. Connect your phone to the WPA2-protected **`RayScout-Setup`** Wi-Fi network (default password: **`rayscout`**, customizable in the portal; screen-equipped companions like **T-Deck**, **CYD**, and **Tab5** generate a fresh one-time 8-character WPA2 passcode displayed directly on screen) and open **`http://192.168.4.1`**.
+3. Enter your Orbic's 2.4 GHz Wi-Fi SSID & password (saved passwords are never pre-filled or disclosed by the portal — leave the password field blank when changing other settings to keep your saved password) and tap **Save & Reboot**.
 
 *(Developers building from source can also copy `xiao-sensor/include/secrets.example.h` to gitignored `xiao-sensor/include/secrets.h` to bake in default credentials.)*
 

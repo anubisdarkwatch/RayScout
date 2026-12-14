@@ -25,10 +25,13 @@
   #endif
 #endif
 
-// --- Captive Portal Setup AP (launches automatically if Orbic AP unreachable) ---
+// --- Captive Portal Setup AP (launches on first boot or when holding BOOT at power-on) ---
 #define SETUP_AP_SSID         "RayScout-Setup"
+#ifndef SETUP_AP_PASS
+#define SETUP_AP_PASS         "rayscout"  // Default WPA2 setup portal password (min 8 chars; customizable in portal)
+#endif
 #define SETUP_PORTAL_MS       180000  // 3 minutes before retrying Orbic AP
-#define SETUP_FAIL_THRESHOLD  3       // Failed sync cycles before opening Setup AP
+#define SETUP_FAIL_THRESHOLD  3       // Only used if unconfigured; configured nodes stay silent against deauths
 #define BOOT_BUTTON_PIN       0
 
 // --- Optional 0.96" I2C OLED Pocket HUD (SSD1306 128x64 on free XIAO D4/D5) ---

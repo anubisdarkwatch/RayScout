@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_random.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
@@ -154,28 +155,59 @@ static uint16_t heatColor(uint8_t v) {
   return M5.Display.color565(245, 160 - (v - 165), 40);
 }
 
+static String generateSetupPasscode() {
+  static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  String pw;
+  pw.reserve(8);
+  for (int i = 0; i < 8; i++) {
+    pw += alphabet[esp_random() % (sizeof(alphabet) - 1)];
+  }
+  return pw;
+}
+
+static String htmlEscape(const String &in) {
+  String out;
+  out.reserve(in.length() + 8);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else if (c == '\'') out += "&#39;";
+    else out += c;
+  }
+  return out;
+}
+
 static void runSetupPortal() {
+  String setupApPass = generateSetupPasscode();
+  bool hasSavedPass = !g_pass.isEmpty() && g_pass != "change-me-to-orbic-password";
+  Serial.printf("[Setup] Tab5 WPA2 AP '%s' pass=%s\n", HUD_SETUP_AP_SSID, setupApPass.c_str());
+
   int W = M5.Display.width(), H = M5.Display.height();
   bool hd = (W >= 800);
   M5.Display.fillScreen(C_BG);
-  M5.Display.fillRoundRect(W / 2 - (hd ? 340 : 140), H / 2 - (hd ? 160 : 80), hd ? 680 : 280, hd ? 320 : 160, 16, C_CARD);
-  M5.Display.drawRoundRect(W / 2 - (hd ? 340 : 140), H / 2 - (hd ? 160 : 80), hd ? 680 : 280, hd ? 320 : 160, 16, C_TEAL);
+  M5.Display.fillRoundRect(W / 2 - (hd ? 360 : 146), H / 2 - (hd ? 185 : 92), hd ? 720 : 292, hd ? 370 : 184, 16, C_CARD);
+  M5.Display.drawRoundRect(W / 2 - (hd ? 360 : 146), H / 2 - (hd ? 185 : 92), hd ? 720 : 292, hd ? 370 : 184, 16, C_TEAL);
   M5.Display.setTextDatum(MC_DATUM);
   M5.Display.setFont(&fonts::DejaVu24);
   M5.Display.setTextSize(hd ? 2 : 1);
   M5.Display.setTextColor(C_TEAL, C_CARD);
-  M5.Display.drawString("RAYSCOUT TAB5 SETUP", W / 2, H / 2 - (hd ? 70 : 35));
+  M5.Display.drawString("RAYSCOUT TAB5 SETUP", W / 2, H / 2 - (hd ? 105 : 52));
   M5.Display.setTextSize(1);
   M5.Display.setFont(pickFont(hd, &fonts::DejaVu24, &fonts::Font2));
   M5.Display.setTextColor(C_TEXT, C_CARD);
-  M5.Display.drawString("1. Join Wi-Fi: " HUD_SETUP_AP_SSID, W / 2, H / 2 + (hd ? 10 : 5));
+  M5.Display.drawString("1. Join Wi-Fi: " HUD_SETUP_AP_SSID, W / 2, H / 2 - (hd ? 24 : 12));
+  M5.Display.setTextColor(C_AMBER, C_CARD);
+  M5.Display.drawString("   WPA2 Pass: " + setupApPass, W / 2, H / 2 + (hd ? 26 : 14));
   M5.Display.setTextColor(C_GREEN, C_CARD);
-  M5.Display.drawString("2. Open http://192.168.4.1", W / 2, H / 2 + (hd ? 64 : 32));
+  M5.Display.drawString("2. Open http://192.168.4.1", W / 2, H / 2 + (hd ? 86 : 44));
   M5.Display.setTextDatum(TL_DATUM);
 
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(HUD_SETUP_AP_SSID);
+  WiFi.softAP(HUD_SETUP_AP_SSID, setupApPass.c_str());
   delay(200);
 
   DNSServer dns;
@@ -184,14 +216,15 @@ static void runSetupPortal() {
   bool done = false;
 
   auto page = [&]() {
+    String passHint = hasSavedPass ? "Leave blank to keep saved password" : "Enter Orbic Wi-Fi password";
     String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                   "<title>RayScout Tab5 Setup</title><style>body{font-family:monospace;background:#050709;color:#f1f5f9;padding:20px;max-width:460px;margin:auto}"
                   "input{width:100%;padding:10px;margin:6px 0 14px;background:#12161b;color:#fff;border:1px solid #282f38;border-radius:8px;box-sizing:border-box}"
                   "button{width:100%;padding:12px;background:#0b3430;color:#1ce5c3;border:1px solid #1ce5c3;border-radius:8px;font-weight:bold}</style></head><body>"
                   "<h2 style='color:#1ce5c3'>RayScout OS // Tab5 HUD Setup</h2><form method='POST' action='/save'>"
-                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + g_ssid + "' required>"
-                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_pass + "'>"
-                  "<label>RayScout Hub URL</label><input name='hub' value='" + g_hubBase + "' required>"
+                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(g_ssid) + "' required>"
+                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='' placeholder='" + passHint + "'>"
+                  "<label>RayScout Hub URL</label><input name='hub' value='" + htmlEscape(g_hubBase) + "' required>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
     srv.send(200, "text/html", html);
   };
@@ -201,7 +234,9 @@ static void runSetupPortal() {
     String s = srv.arg("ssid"), p = srv.arg("pass"), h = srv.arg("hub");
     s.trim(); h.trim();
     if (!s.isEmpty() && !h.isEmpty()) {
-      g_ssid = s; g_pass = p; g_hubBase = h;
+      g_ssid = s;
+      if (!p.isEmpty() || !hasSavedPass) g_pass = p;
+      g_hubBase = h;
       saveConfig();
       srv.send(200, "text/html", "<html><body style='background:#050709;color:#1ce5c3;font-family:monospace;padding:24px'><h2>Saved! Rebooting Tab5...</h2></body></html>");
       done = true;
@@ -226,7 +261,20 @@ static bool httpGetJson(const String &path, JsonDocument &doc) {
 }
 
 static void pollOrbicHub() {
-  if (g_inSetup || WiFi.status() != WL_CONNECTED) return;
+  if (g_inSetup) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    static uint32_t lastReconnect = 0;
+    if (millis() - lastReconnect > 10000) {
+      lastReconnect = millis();
+      WiFi.begin(g_ssid.c_str(), g_pass.c_str());
+    }
+    if (g_dataMux && xSemaphoreTake(g_dataMux, pdMS_TO_TICKS(50)) == pdTRUE) {
+      g_st.hubOnline = false;
+      xSemaphoreGive(g_dataMux);
+    }
+    g_dirty = true;
+    return;
+  }
 
   // Snapshot UI screen & target under short lock so HTTP never blocks UI/touch.
   CairnScreen scr = SCR_HOME;
@@ -1185,10 +1233,10 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(g_ssid.c_str(), g_pass.c_str());
   uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 12000) delay(200);
-  if (WiFi.status() != WL_CONNECTED) { g_inSetup = true; runSetupPortal(); g_inSetup = false; }
+  while (WiFi.status() != WL_CONNECTED && (millis() - t0) < 10000) delay(200);
   if (g_audioEnabled) M5.Speaker.tone(920, 80);
 
   // Launch dedicated background HTTP poller on Core 0 so Core 1 UI/Touch runs lag-free at 60 Hz!

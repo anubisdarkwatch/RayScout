@@ -117,7 +117,7 @@
     <h1>RAY<span>SCOUT</span> WEB FLASHER</h1>
     <p>One-click browser flasher for your <strong>Seeed XIAO ESP32-S3</strong>, <strong>Wio-SX1262</strong>, <strong>LilyGO T-Deck Plus</strong>, <strong>M5Stack Tab5</strong>, &amp; <strong>CYD / Rabbit-Labs Phantom</strong> — zero PlatformIO, zero drivers, zero command line.</p>
     <div class="pill-row">
-      <span class="pill ok">v1.3.4 • Native Orbic 5-Screen LCD HUD + CYD + Carrier Unlock</span>
+      <span class="pill ok">v1.3.7 • Hardened WPA2 Setup Portals + Orbic 5-Screen LCD HUD + CYD</span>
       <span class="pill">EFF Rayhunter Top-Bar Coexistence</span>
       <span class="pill">Multi-Orbic LoRa/IP Mesh</span>
       <span class="pill">Flock / Raven / Axon / ALPR Pack</span>
@@ -249,12 +249,12 @@
         Connect your XIAO ESP32-S3 via a data USB-C cable, click the button above, select <code>USB JTAG/serial debug unit</code>, and wait ~20 seconds.
       </div>
       <div class="step">
-        <strong>2. Tap R (Reset) &amp; Join Setup Wi-Fi</strong>
-        After flashing finishes, tap the tiny <code>R</code> button on the XIAO. On your phone, join the open Wi-Fi network <code>RayScout-Setup</code> and open <code>http://192.168.4.1</code>.
+        <strong>2. Tap R (Reset) &amp; Join WPA2 Setup Wi-Fi</strong>
+        After flashing finishes, tap the tiny <code>R</code> button on the XIAO. Join the WPA2 Wi-Fi network <code>RayScout-Setup</code> (default password: <code>rayscout</code> — customizable in portal; T-Deck, CYD &amp; Tab5 display a one-time random WPA2 passcode right on screen) and open <code>http://192.168.4.1</code>.
       </div>
       <div class="step">
         <strong>3. Enter Your Orbic Wi-Fi</strong>
-        Type your Orbic RC400L 2.4 GHz hotspot SSID &amp; password and tap <strong>Save &amp; Reboot</strong>. The XIAO connects automatically and lights up BLE/Probes/LoRa in your Orbic dashboard!
+        Type your Orbic RC400L 2.4 GHz hotspot SSID &amp; password and tap <strong>Save &amp; Reboot</strong>. Saved passwords are never pre-filled or readable from the portal, and configured XIAOs only re-enter Setup when you hold <code>B (BOOT)</code> at power-on.
       </div>
     </div>
     <div class="tip-box">
@@ -300,7 +300,7 @@
   <div class="card featured" style="border-color:#1f5135;box-shadow:0 0 28px rgba(34,197,94,0.12)">
     <div>
       <span class="badge lora">Core Hub • Zero Linux • Zero ADB Drivers</span>
-      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.3.4)</h2>
+      <h2>Orbic RC400L One-Click Installer (EFF Rayhunter + RayScout v1.3.7)</h2>
       <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
         Double-click <strong>RayScout-Installer</strong> on Windows, macOS, or Linux — works directly over your Orbic's USB cable or Wi-Fi (<code>192.168.1.1</code>) with <strong>no Linux VM, no terminal commands, and no ADB drivers</strong>:
       </p>

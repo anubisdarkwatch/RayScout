@@ -40,9 +40,10 @@ void onLoRaRx() {
 struct RuntimeConfig {
   String ssid;
   String pass;
+  String apPass;
   String hubUrl;
   String nodeId;
-  String role; // "all", "ble_probe", "lora_gps"
+  String role; // "all", "ble_probe", "lora_gps", "pager"
 };
 
 static RuntimeConfig g_cfg;
@@ -187,32 +188,71 @@ static void updateOLED(const char *phase) {
   g_oled.display();
 }
 
+static String htmlEscape(const String &in) {
+  String out;
+  out.reserve(in.length() + 8);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else if (c == '\'') out += "&#39;";
+    else out += c;
+  }
+  return out;
+}
+
+static bool hasSavedWifiPass() {
+  return !g_cfg.pass.isEmpty() && g_cfg.pass != "change-me-passphrase";
+}
+
+static bool isConfigured() {
+  return !g_cfg.ssid.isEmpty() && g_cfg.ssid != "Orbic-Speed-4G";
+}
+
 static void loadRuntimeConfig() {
   g_prefs.begin("rayscout", true);
   g_cfg.ssid   = g_prefs.getString("ssid", ORBIC_WIFI_SSID);
   g_cfg.pass   = g_prefs.getString("pass", ORBIC_WIFI_PASS);
+  g_cfg.apPass = g_prefs.getString("ap_pass", SETUP_AP_PASS);
+  if (g_cfg.apPass.length() < 8) g_cfg.apPass = SETUP_AP_PASS;
   g_cfg.hubUrl = g_prefs.getString("hub_url", ORBIC_HUB_URL);
   g_cfg.nodeId = g_prefs.getString("node_id", NODE_ID);
   g_cfg.role   = g_prefs.getString("role", SENSOR_ROLE);
   g_prefs.end();
 }
 
-static void saveRuntimeConfig(const String &ssid, const String &pass, const String &hubUrl, const String &nodeId, const String &role) {
+static void saveRuntimeConfig(const String &ssid, const String &pass, const String &apPass,
+                              const String &hubUrl, const String &nodeId, const String &role) {
   g_prefs.begin("rayscout", false);
   g_prefs.putString("ssid", ssid);
   g_prefs.putString("pass", pass);
+  if (apPass.length() >= 8) g_prefs.putString("ap_pass", apPass);
   g_prefs.putString("hub_url", hubUrl);
   g_prefs.putString("node_id", nodeId);
   g_prefs.putString("role", role);
   g_prefs.end();
 }
 
-// --- Captive Portal Wi-Fi Setup (Zero-Code Configuration from Phone!) ---
+// --- Captive Portal Wi-Fi Setup (WPA2-Protected, Zero Password Leakage!) ---
 static void runCaptiveSetupPortal() {
-  Serial.println("[Setup] Launching RayScout-Setup captive portal on 192.168.4.1...");
+  String apPass = g_cfg.apPass.length() >= 8 ? g_cfg.apPass : String(SETUP_AP_PASS);
+  Serial.printf("[Setup] Launching WPA2 setup AP '%s' (pass: %s) on 192.168.4.1...\n",
+                SETUP_AP_SSID, apPass.c_str());
+  if (g_oledReady) {
+    g_oled.clearDisplay();
+    g_oled.setTextSize(1);
+    g_oled.setCursor(0, 0);
+    g_oled.println("RAYSCOUT SETUP AP");
+    g_oled.println("SSID: " SETUP_AP_SSID);
+    g_oled.printf("PASS: %s\n", apPass.c_str());
+    g_oled.println("URL: 192.168.4.1");
+    g_oled.display();
+  }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(SETUP_AP_SSID);
+  WiFi.softAP(SETUP_AP_SSID, apPass.c_str());
   delay(200);
 
   DNSServer dns;
@@ -222,17 +262,21 @@ static void runCaptiveSetupPortal() {
   bool saved = false;
 
   auto sendForm = [&]() {
+    String passHint = hasSavedWifiPass()
+        ? "Leave blank to keep saved password"
+        : "Enter Orbic Wi-Fi password";
+    String reqAttr = hasSavedWifiPass() ? "" : " required";
     String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                   "<title>RayScout XIAO Setup</title><style>body{font-family:monospace;background:#0b0f14;color:#dce6f2;padding:20px;max-width:460px;margin:auto}"
                   "input{width:100%;padding:10px;margin:6px 0 14px;background:#121821;color:#fff;border:1px solid #233042;border-radius:6px;box-sizing:border-box}"
                   "button{width:100%;padding:12px;background:#0c4a6e;color:#fff;border:1px solid #38bdf8;border-radius:6px;font-weight:bold;font-size:15px}</style></head><body>"
                   "<h2 style='color:#38bdf8'>RayScout XIAO S3 Setup</h2>"
-                  "<p style='color:#8294aa'>Enter your Orbic RC400L 2.4 GHz hotspot Wi-Fi credentials. Saved permanently in NVS flash.</p>"
+                  "<p style='color:#8294aa'>Enter your Orbic RC400L 2.4 GHz hotspot Wi-Fi credentials. Saved permanently in NVS flash. Passwords are never echoed back.</p>"
                   "<form method='POST' action='/save'>"
-                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + g_cfg.ssid + "' required>"
-                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_cfg.pass + "' required>"
-                  "<label>Orbic Hub Ingest URL</label><input name='hub_url' value='" + g_cfg.hubUrl + "' required>"
-                  "<label>Sensor Node ID</label><input name='node_id' value='" + g_cfg.nodeId + "' required>"
+                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(g_cfg.ssid) + "' required>"
+                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='' placeholder='" + passHint + "'" + reqAttr + ">"
+                  "<label>Orbic Hub Ingest URL</label><input name='hub_url' value='" + htmlEscape(g_cfg.hubUrl) + "' required>"
+                  "<label>Sensor Node ID</label><input name='node_id' value='" + htmlEscape(g_cfg.nodeId) + "' required>"
                   "<label>Sensor Role (for Multi-XIAO rigs)</label>"
                   "<select name='role' style='width:100%;padding:10px;margin:6px 0 14px;background:#121821;color:#fff;border:1px solid #233042;border-radius:6px'>"
                   "<option value='all'" + String(g_cfg.role == "all" ? " selected" : "") + ">All Radios (BLE + Probes + LoRa)</option>"
@@ -240,6 +284,7 @@ static void runCaptiveSetupPortal() {
                   "<option value='lora_gps'" + String(g_cfg.role == "lora_gps" ? " selected" : "") + ">Dedicated LoRa + Hardware GPS</option>"
                   "<option value='pager'" + String(g_cfg.role == "pager" ? " selected" : "") + ">Pocket LoRa Alert Pager (915 MHz RX)</option>"
                   "</select>"
+                  "<label>Setup AP Password (optional, min 8 chars)</label><input name='ap_pass' type='password' value='' minlength='8' placeholder='Leave blank to keep current'>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
     web.send(200, "text/html", html);
   };
@@ -249,17 +294,26 @@ static void runCaptiveSetupPortal() {
   web.on("/save", HTTP_POST, [&]() {
     String s = web.arg("ssid");
     String p = web.arg("pass");
+    String ap = web.arg("ap_pass");
     String u = web.arg("hub_url");
     String n = web.arg("node_id");
     String r = web.arg("role");
     s.trim(); u.trim(); n.trim(); r.trim();
     if (r.isEmpty()) r = "all";
-    if (!s.isEmpty() && !u.isEmpty()) {
-      saveRuntimeConfig(s, p, u, n.isEmpty() ? String(NODE_ID) : n, r);
+    // Preserve existing saved Wi-Fi password when left blank
+    if (p.isEmpty() && hasSavedWifiPass()) {
+      p = g_cfg.pass;
+    }
+    if (!ap.isEmpty() && ap.length() < 8) {
+      web.send(400, "text/plain", "Setup AP password must be at least 8 characters.");
+      return;
+    }
+    if (!s.isEmpty() && !u.isEmpty() && (r == "pager" || !p.isEmpty())) {
+      saveRuntimeConfig(s, p, ap, u, n.isEmpty() ? String(NODE_ID) : n, r);
       web.send(200, "text/html", "<html><body style='font-family:monospace;background:#0b0f14;color:#22c55e;padding:24px'><h2>Saved!</h2><p>Rebooting XIAO to connect to your Orbic hotspot...</p></body></html>");
       saved = true;
     } else {
-      web.send(400, "text/plain", "SSID and Hub URL are required.");
+      web.send(400, "text/plain", "SSID, Wi-Fi password, and Hub URL are required.");
     }
   });
 
@@ -672,12 +726,16 @@ static void syncWithOrbicHub() {
   }
   if (WiFi.status() != WL_CONNECTED) {
     g_syncFailures++;
-    Serial.printf("[Sync] Orbic AP '%s' unreachable (%d/%d)\n",
-                  g_cfg.ssid.c_str(), g_syncFailures, SETUP_FAIL_THRESHOLD);
-    if (g_syncFailures >= SETUP_FAIL_THRESHOLD) {
+    Serial.printf("[Sync] Orbic AP '%s' unreachable (%d)\n",
+                  g_cfg.ssid.c_str(), g_syncFailures);
+    // Security: Once configured with a real Orbic SSID, NEVER auto-launch the Setup AP
+    // when the Orbic is temporarily unreachable or deauth-jammed. Hold BOOT (B) at power-on
+    // to intentionally re-enter the WPA2-protected setup portal.
+    if (!isConfigured() && g_syncFailures >= SETUP_FAIL_THRESHOLD) {
       g_syncFailures = 0;
       runCaptiveSetupPortal();
     }
+    WiFi.disconnect(true);
     return;
   }
   g_syncFailures = 0;

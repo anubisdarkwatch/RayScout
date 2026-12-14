@@ -800,8 +800,35 @@ static void runSoloPassiveScan() {
 // ============================================================================
 //  Captive Portal Wi-Fi & Mode Setup (With Live Nearby Wi-Fi Dropdown!)
 // ============================================================================
+static String generateSetupPasscode() {
+  static const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  String code;
+  code.reserve(8);
+  for (int i = 0; i < 8; i++) {
+    code += kAlphabet[esp_random() % (sizeof(kAlphabet) - 1)];
+  }
+  return code;
+}
+
+static String htmlEscape(const String &in) {
+  String out;
+  out.reserve(in.length() + 8);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '\'') out += "&#39;";
+    else if (c == '"') out += "&quot;";
+    else out += c;
+  }
+  return out;
+}
+
 static void runSetupMode() {
   setRgbLed(false, false, true);
+  String setupApPass = generateSetupPasscode();
+  bool hasSavedPass = g_pass.length() > 0 && g_pass != "your-orbic-password";
 
   auto drawSetup = [&](const char *statusLine) {
     g_tft.startWrite();
@@ -814,16 +841,18 @@ static void runSetupMode() {
     g_tft.setCursor(28, 5);
     g_tft.print("RAYSCOUT CYD // WI-FI SETUP");
 
-    g_tft.fillRoundRect(10, 36, 300, 92, 8, C_CARD);
-    g_tft.drawRoundRect(10, 36, 300, 92, 8, C_TEAL);
+    g_tft.fillRoundRect(10, 34, 300, 98, 8, C_CARD);
+    g_tft.drawRoundRect(10, 34, 300, 98, 8, C_TEAL);
     g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(20, 46); g_tft.print("1. Connect phone/PC to Wi-Fi:");
+    g_tft.setCursor(20, 42); g_tft.print("1. Join WPA2 Wi-Fi:");
     g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_GREEN, C_CARD);
-    g_tft.setCursor(20, 60); g_tft.print(CYD_SETUP_AP_SSID);
+    g_tft.setCursor(20, 54); g_tft.print(CYD_SETUP_AP_SSID);
+    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_AMBER, C_CARD);
+    g_tft.setCursor(20, 74); g_tft.printf("PASS: %s", setupApPass.c_str());
     g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD);
-    g_tft.setCursor(20, 86); g_tft.print("2. Open browser (auto-opens):");
+    g_tft.setCursor(20, 96); g_tft.print("2. Open browser (auto-opens):");
     g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEAL, C_CARD);
-    g_tft.setCursor(20, 100); g_tft.print("http://192.168.4.1");
+    g_tft.setCursor(20, 108); g_tft.print("http://192.168.4.1");
 
     // 3 Touch buttons directly on CYD setup screen: Standalone | Cal Touch | Flip/Inv
     g_tft.fillRoundRect(10, 142, 108, 42, 8, C_TEAL_BG);
@@ -859,13 +888,15 @@ static void runSetupMode() {
   };
 
   // Draw Setup UI IMMEDIATELY so we never appear stuck on the boot logo!
-  drawSetup("Starting setup AP (battery-safe TX)...");
+  drawSetup("Starting WPA2 setup AP (battery-safe TX)...");
 
-  // Start SoftAP at battery-friendly TX power (avoids LiPo brownout spikes)
+  // Start WPA2 SoftAP at battery-friendly TX power (avoids LiPo brownout spikes)
   WiFi.mode(WIFI_AP);
   WiFi.setTxPower(WIFI_POWER_15dBm);
-  WiFi.softAP(CYD_SETUP_AP_SSID);
+  WiFi.softAP(CYD_SETUP_AP_SSID, setupApPass.c_str());
   delay(120);
+  Serial.printf("[CYD] Setup AP '%s' WPA2 Pass: %s | http://192.168.4.1\n",
+                CYD_SETUP_AP_SSID, setupApPass.c_str());
 
   DNSServer dns;
   dns.start(53, "*", WiFi.softAPIP());
@@ -873,7 +904,7 @@ static void runSetupMode() {
   bool done = false;
   String optionsHtml;
 
-  drawSetup("Portal ready! Tap Standalone or connect phone.");
+  drawSetup("Portal ready! Tap Solo Mode or join WPA2 AP.");
 
   auto sendWeb = [&]() {
     if (optionsHtml.isEmpty()) {
@@ -881,10 +912,12 @@ static void runSetupMode() {
       for (int i = 0; i < netCount && i < 16; i++) {
         String s = WiFi.SSID(i);
         if (s.isEmpty()) continue;
-        optionsHtml += "<option value='" + s + "'>" + s + " (" + String(WiFi.RSSI(i)) + " dBm)</option>";
+        String esc = htmlEscape(s);
+        optionsHtml += "<option value='" + esc + "'>" + esc + " (" + String(WiFi.RSSI(i)) + " dBm)</option>";
       }
       WiFi.scanDelete();
     }
+    String passHint = hasSavedPass ? "Leave blank to keep saved password" : "Enter Orbic Wi-Fi password";
     String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                   "<title>RayScout CYD Setup</title><style>body{font-family:system-ui,monospace;background:#070b12;color:#f1f5f9;padding:20px;max-width:460px;margin:auto}"
                   "input,select{width:100%;padding:11px;margin:6px 0 14px;background:#111926;color:#fff;border:1px solid #23364d;border-radius:8px;box-sizing:border-box}"
@@ -892,9 +925,9 @@ static void runSetupMode() {
                   "<h2 style='color:#38bdf8'>RayScout CYD // Setup</h2><form method='POST' action='/save'>"
                   "<label>Nearby Wi-Fi (tap to auto-fill)</label>"
                   "<select onchange=\"if(this.value)document.getElementById('ssid').value=this.value\"><option value=''>-- Select Orbic / Wi-Fi --</option>" + optionsHtml + "</select>"
-                  "<label>Orbic Wi-Fi SSID</label><input id='ssid' name='ssid' value='" + g_ssid + "' required>"
-                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_pass + "'>"
-                  "<label>Orbic Hub URL</label><input name='hub' value='" + g_hubBase + "' required>"
+                  "<label>Orbic Wi-Fi SSID</label><input id='ssid' name='ssid' value='" + htmlEscape(g_ssid) + "' required>"
+                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='' placeholder='" + passHint + "'>"
+                  "<label>Orbic Hub URL</label><input name='hub' value='" + htmlEscape(g_hubBase) + "' required>"
                   "<label>Operating Mode</label><select name='mode'>"
                   "<option value='hub'" + String(!g_soloMode ? " selected" : "") + ">Orbic Hub HUD (Cellular + Rayhunter + BLE)</option>"
                   "<option value='solo'" + String(g_soloMode ? " selected" : "") + ">Standalone Solo (Passive Wi-Fi + BLE Radar)</option></select>"
@@ -906,7 +939,8 @@ static void runSetupMode() {
   srv.onNotFound(sendWeb);
   srv.on("/save", HTTP_POST, [&]() {
     g_ssid = srv.arg("ssid"); g_ssid.trim();
-    g_pass = srv.arg("pass");
+    String newPass = srv.arg("pass");
+    if (!newPass.isEmpty() || !hasSavedPass) g_pass = newPass;
     g_hubBase = srv.arg("hub"); g_hubBase.trim();
     g_soloMode = (srv.arg("mode") == "solo");
     saveConfig();

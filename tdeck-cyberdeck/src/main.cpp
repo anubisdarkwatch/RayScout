@@ -446,20 +446,49 @@ static void runQuickBLEScan() {
   NimBLEDevice::deinit(true);
 }
 
-// --- CAIRN-Styled Wi-Fi & Mode Setup (Keyboard + Touch + Phone Captive Portal) ---
+// --- CAIRN-Styled Wi-Fi & Mode Setup (Keyboard + Touch + WPA2 Captive Portal) ---
+static String generateSetupPasscode() {
+  static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  String pw;
+  pw.reserve(8);
+  for (int i = 0; i < 8; i++) {
+    pw += alphabet[esp_random() % (sizeof(alphabet) - 1)];
+  }
+  return pw;
+}
+
+static String htmlEscape(const String &in) {
+  String out;
+  out.reserve(in.length() + 8);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else if (c == '\'') out += "&#39;";
+    else out += c;
+  }
+  return out;
+}
+
 static void runSetupMode() {
+  String setupApPass = generateSetupPasscode();
+  Serial.printf("[Setup] T-Deck WPA2 AP '%s' pass=%s\n", TDECK_SETUP_AP_SSID, setupApPass.c_str());
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(TDECK_SETUP_AP_SSID);
+  WiFi.softAP(TDECK_SETUP_AP_SSID, setupApPass.c_str());
 
   DNSServer dns;
   dns.start(53, "*", WiFi.softAPIP());
   WebServer srv(80);
   bool done = false;
 
+  bool hasSavedPass = !g_pass.isEmpty() && g_pass != "change-me-to-orbic-password";
   int field = 0;
   String editSsid = (g_ssid == "Orbic-Speed-4G") ? "" : g_ssid;
-  String editPass = (g_pass == "change-me-to-orbic-password") ? "" : g_pass;
+  // Security: never pre-fill saved password on screen or in HTTP form
+  String editPass = "";
 
   auto drawSetup = [&]() {
     digitalWrite(TDECK_LORA_CS, HIGH);
@@ -475,11 +504,11 @@ static void runSetupMode() {
 
     g_tft.setFont(&fonts::Font0);
     g_tft.setTextColor(C_MUTED, C_BG);
-    g_tft.setCursor(10, 34);
-    g_tft.print("Type on QWERTY (Enter=Next) or phone Wi-Fi:");
+    g_tft.setCursor(10, 32);
+    g_tft.print("AP: " TDECK_SETUP_AP_SSID "  URL: 192.168.4.1");
     g_tft.setTextColor(C_GREEN, C_BG);
-    g_tft.setCursor(10, 46);
-    g_tft.print("AP: " TDECK_SETUP_AP_SSID " -> http://192.168.4.1");
+    g_tft.setCursor(10, 44);
+    g_tft.printf("WPA2 PASS: %s  (or type on QWERTY)", setupApPass.c_str());
 
     // SSID card
     g_tft.fillRoundRect(10, 62, 300, 40, 7, C_CARD);
@@ -487,11 +516,22 @@ static void runSetupMode() {
     g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(18, 68); g_tft.print("ORBIC WI-FI SSID");
     g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);  g_tft.setCursor(18, 80); g_tft.print(editSsid + (field == 0 ? "_" : ""));
 
-    // Password card
+    // Password card (never displays saved password)
     g_tft.fillRoundRect(10, 110, 300, 40, 7, C_CARD);
     g_tft.drawRoundRect(10, 110, 300, 40, 7, field == 1 ? C_TEAL : C_BORDER);
     g_tft.setFont(&fonts::Font0); g_tft.setTextColor(C_MUTED, C_CARD); g_tft.setCursor(18, 116); g_tft.print("ORBIC WI-FI PASSWORD");
-    g_tft.setFont(&fonts::Font2); g_tft.setTextColor(C_TEXT, C_CARD);  g_tft.setCursor(18, 128); g_tft.print(editPass + (field == 1 ? "_" : ""));
+    g_tft.setFont(&fonts::Font2);
+    if (editPass.isEmpty() && hasSavedPass && field != 1) {
+      g_tft.setTextColor(C_MUTED, C_CARD);
+      g_tft.setCursor(18, 128);
+      g_tft.print("(saved - leave blank to keep)");
+    } else {
+      g_tft.setTextColor(C_TEXT, C_CARD);
+      g_tft.setCursor(18, 128);
+      String masked;
+      for (size_t i = 0; i < editPass.length(); i++) masked += '*';
+      g_tft.print(masked + (field == 1 ? "_" : ""));
+    }
 
     // CAIRN Pill Buttons
     g_tft.fillRoundRect(10, 162, 144, 34, 8, field == 2 ? C_TEAL : C_TEAL_BG);
@@ -512,14 +552,15 @@ static void runSetupMode() {
   };
 
   auto sendWeb = [&]() {
+    String passHint = hasSavedPass ? "Leave blank to keep saved password" : "Enter Orbic Wi-Fi password";
     String html = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                   "<title>RayScout T-Deck Setup</title><style>body{font-family:monospace;background:#050709;color:#f1f5f9;padding:20px;max-width:460px;margin:auto}"
                   "input,select{width:100%;padding:10px;margin:6px 0 14px;background:#12161b;color:#fff;border:1px solid #282f38;border-radius:8px;box-sizing:border-box}"
                   "button{width:100%;padding:12px;background:#0b3430;color:#1ce5c3;border:1px solid #1ce5c3;border-radius:8px;font-weight:bold}</style></head><body>"
                   "<h2 style='color:#1ce5c3'>RayScout OS // T-Deck Setup</h2><form method='POST' action='/save'>"
-                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + g_ssid + "' required>"
-                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='" + g_pass + "'>"
-                  "<label>Orbic Hub URL</label><input name='hub' value='" + g_hubBase + "' required>"
+                  "<label>Orbic Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(g_ssid) + "' required>"
+                  "<label>Orbic Wi-Fi Password</label><input name='pass' type='password' value='' placeholder='" + passHint + "'>"
+                  "<label>Orbic Hub URL</label><input name='hub' value='" + htmlEscape(g_hubBase) + "' required>"
                   "<label>Mode</label><select name='mode'><option value='cyberdeck'>Cyberdeck (Orbic Wi-Fi + HUD)</option>"
                   "<option value='pager'" + String(g_pagerMode ? " selected" : "") + ">Off-Grid 915 MHz LoRa Pager</option></select>"
                   "<button type='submit'>Save &amp; Reboot</button></form></body></html>";
@@ -529,7 +570,8 @@ static void runSetupMode() {
   srv.onNotFound(sendWeb);
   srv.on("/save", HTTP_POST, [&]() {
     g_ssid = srv.arg("ssid"); g_ssid.trim();
-    g_pass = srv.arg("pass");
+    String newPass = srv.arg("pass");
+    if (!newPass.isEmpty() || !hasSavedPass) g_pass = newPass;
     g_hubBase = srv.arg("hub"); g_hubBase.trim();
     g_pagerMode = (srv.arg("mode") == "pager");
     saveConfig();
@@ -553,7 +595,7 @@ static void runSetupMode() {
       if (ty >= 60 && ty <= 104) { field = 0; drawSetup(); }
       else if (ty >= 108 && ty <= 152) { field = 1; drawSetup(); }
       else if (ty >= 160 && ty <= 200 && tx < 160 && !editSsid.isEmpty()) {
-        g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true;
+        g_ssid = editSsid; if (!editPass.isEmpty() || !hasSavedPass) g_pass = editPass; g_pagerMode = false; saveConfig(); done = true;
       } else if (ty >= 160 && ty <= 200 && tx >= 160) {
         g_pagerMode = true; saveConfig(); done = true;
       }
@@ -564,7 +606,7 @@ static void runSetupMode() {
       if (k == '\r' || k == '\n') {
         if (field == 0) field = 1;
         else if (field == 1) field = 2;
-        else if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
+        else if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; if (!editPass.isEmpty() || !hasSavedPass) g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
         else if (field == 3) { g_pagerMode = true; saveConfig(); done = true; }
       } else if (k == 0x08 || k == 0x7F) {
         if (field == 0 && editSsid.length()) editSsid.remove(editSsid.length() - 1);
@@ -584,7 +626,7 @@ static void runSetupMode() {
     else if (curUp != prevUp && (now - lastTb) > 160) { field = (field + 3) % 4; lastTb = now; drawSetup(); }
     else if (curClk == LOW && prevClk == HIGH && (now - lastTb) > 200) {
       lastTb = now;
-      if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
+      if (field == 2 && !editSsid.isEmpty()) { g_ssid = editSsid; if (!editPass.isEmpty() || !hasSavedPass) g_pass = editPass; g_pagerMode = false; saveConfig(); done = true; }
       else if (field == 3) { g_pagerMode = true; saveConfig(); done = true; }
       else { field = (field + 1) % 4; drawSetup(); }
     }
