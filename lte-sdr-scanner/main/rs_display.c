@@ -505,6 +505,7 @@ int rs_hw_poll_key(void)
 			if (ch == 'm' || ch == 'M') return RS_KEY_MODE;
 			if (ch == 'u' || ch == 'U') return RS_KEY_UPLOAD;
 			if (ch == 'c' || ch == 'C') return RS_KEY_SETUP;
+			if (ch == 'r' || ch == 'R') return RS_KEY_RAYSCOUT;
 			if (ch == '\r' || ch == '\n') return RS_KEY_SELECT;
 			if (ch == 0x1B || ch == 0x08 || ch == 0x7F || ch == 'q' || ch == 'Q') return RS_KEY_BACK;
 			if (ch == 'j' || ch == 'J') return RS_KEY_DOWN;
@@ -657,7 +658,7 @@ void rs_ui_scan_view(int32_t cur_khz, int pct, bool scanning, const struct cell 
 	/* Footer shortcut bar */
 	tft_fill(0, 220, 320, 20, COL_BAR);
 	tft_fill(0, 220, 320, 1, COL_BORDER);
-	tft_text(8, 226, "[S]can [L]ock [B]and [M]ode [U]p [C]fg", COL_MUTED, COL_BAR, 1);
+	tft_text(4, 226, "[S]can [L]ock [B]and [M]ode [R]ayOS [C]fg", COL_MUTED, COL_BAR, 1);
 }
 
 void rs_ui_lock_view(int32_t khz, bool found, int pci, float signal_db, float snr_db, float cfo_hz, bool image)

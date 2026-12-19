@@ -4,7 +4,7 @@ idf_component_register(
     SRCS "app_main.c" "scan.c" "pss.c" "sss.c" "synth.c" "sib1.c"
          "rs_config.c" "rs_display.c" "rs_wifi_portal.c"
     INCLUDE_DIRS "."
-    REQUIRES esp_sdr sdr_os lte_phy board_xtal esp_timer nvs_flash
+    REQUIRES esp_sdr sdr_os lte_phy board_xtal esp_timer nvs_flash app_update
              esp_wifi esp_netif esp_event esp_http_server esp_http_client
              esp_driver_gpio esp_driver_i2c esp_driver_spi)
 

@@ -1,0 +1,9 @@
+# RayScout Dual-Boot 8 MB Partition Table for LilyGO T-Deck / T-Deck Plus
+# ota_0 (3 MB): Full RayScout OS Cyberdeck (CAIRN UI + BLE + LoRa + GPS + EFF Rayhunter HUD)
+# ota_1 (3 MB): NoModem Passive 4G LTE SDR Scanner (ESP-IDF 6.1.1, RX-Only)
+# Name,   Type, SubType, Offset,   Size, Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x300000,
+app1,     app,  ota_1,   0x310000, 0x300000,
+spiffs,   data, spiffs,  0x610000, 0x1F0000,

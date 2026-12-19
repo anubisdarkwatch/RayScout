@@ -14,6 +14,8 @@
 #include <string.h>
 
 #include "esp_idf_version.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -53,6 +55,23 @@ static void update_hub_badge(void)
 		snprintf(g_hub_badge, sizeof(g_hub_badge), "ERR");
 	} else {
 		snprintf(g_hub_badge, sizeof(g_hub_badge), "WAIT");
+	}
+}
+
+static void return_to_rayscout_os(void)
+{
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	const esp_partition_t *ota0 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+	uint8_t magic = 0;
+	if (!ota0 || ota0 == running || esp_partition_read(ota0, 0, &magic, 1) != ESP_OK || magic != 0xE9) {
+		P("[RayScout] Dual-boot RayScout OS slot (ota_0) not present on this image.\n");
+		return;
+	}
+	P("[RayScout] Switching boot partition back to RayScout OS Cyberdeck (ota_0)...\n");
+	rs_ui_status("RAYSCOUT OS", "Returning to RayScout OS Cyberdeck...", "BLE + LoRa + GPS + EFF Rayhunter HUD", "");
+	vTaskDelay(pdMS_TO_TICKS(350));
+	if (esp_ota_set_boot_partition(ota0) == ESP_OK) {
+		esp_restart();
 	}
 }
 
@@ -102,7 +121,7 @@ static bool on_scan_progress(int32_t khz, int point_idx, int total_points, const
 	rs_ui_scan_view(khz, pct, khz > 0, cells, ncells, g_sel, g_xtal_ppb, g_stored, g_hub_badge);
 
 	int k = rs_hw_poll_key();
-	if (k == RS_KEY_BACK || k == RS_KEY_SETUP || k == RS_KEY_BAND || k == RS_KEY_LOCK) {
+	if (k == RS_KEY_BACK || k == RS_KEY_SETUP || k == RS_KEY_BAND || k == RS_KEY_LOCK || k == RS_KEY_RAYSCOUT) {
 		g_pending_key = k;
 		return false;
 	}
@@ -241,6 +260,9 @@ static void run_cli_cmd(char *line)
 		P("Rebooting into WPA2 Setup Portal...\n");
 		reboot_into_phase(RS_PHASE_SETUP, false);
 	}
+	else if (!strcmp(w[0], "rayscout")) {
+		return_to_rayscout_os();
+	}
 	else if (!strcmp(w[0], "upload")) {
 		if (!rs_config_has_wifi()) P("upload: no Orbic Wi-Fi configured (run 'setup' first)\n");
 		else if (g_n <= 0) P("upload: no cells scanned yet\n");
@@ -312,6 +334,8 @@ static void handle_hw_key(int k)
 		reboot_into_phase(RS_PHASE_UPLOAD, true);
 	} else if (k == RS_KEY_SETUP) {
 		reboot_into_phase(RS_PHASE_SETUP, false);
+	} else if (k == RS_KEY_RAYSCOUT) {
+		return_to_rayscout_os();
 	}
 }
 
@@ -355,11 +379,13 @@ static void scan_task(void *arg)
 		unsigned hmax  = (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
 		snprintf(l1, sizeof(l1), "Step: %.24s (rc=%d)", fail_step ? fail_step : "unknown", rc);
 		snprintf(l2, sizeof(l2), "Heap free:%u B  max:%u B", hfree, hmax);
-		snprintf(l3, sizeof(l3), "Press [C] for Wi-Fi Setup");
+		snprintf(l3, sizeof(l3), "[R] RayScout OS | [C] Wi-Fi Setup");
 		P("lte_sdr: %s | %s\n", l1, l2);
 		rs_ui_status("SDR INIT ERROR", l1, l2, l3);
 		for (;;) {
-			if (rs_hw_poll_key() == RS_KEY_SETUP) reboot_into_phase(RS_PHASE_SETUP, false);
+			int k = rs_hw_poll_key();
+			if (k == RS_KEY_SETUP) reboot_into_phase(RS_PHASE_SETUP, false);
+			if (k == RS_KEY_RAYSCOUT || k == RS_KEY_BACK) return_to_rayscout_os();
 			vTaskDelay(pdMS_TO_TICKS(50));
 		}
 	}

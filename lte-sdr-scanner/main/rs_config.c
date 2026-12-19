@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include "esp_attr.h"
 #include "nvs.h"
@@ -64,6 +65,30 @@ void rs_config_load(void)
 	if (nvs_get_u8(h, "preset", &v) == ESP_OK && v <= RS_PRESET_ALL) g_rs_cfg.preset = v;
 	if (nvs_get_u8(h, "hub_en", &v) == ESP_OK) g_rs_cfg.hub_enabled = (v != 0);
 	nvs_close(h);
+
+#if CONFIG_RAYSCOUT_BOARD_TDECK
+	/* Dual-Boot convenience: if rs_lte has no Wi-Fi yet, inherit saved Orbic credentials from RayScout OS (rs_tdeck). */
+	if (g_rs_cfg.ssid[0] == '\0') {
+		nvs_handle_t th;
+		if (nvs_open("rs_tdeck", NVS_READONLY, &th) == ESP_OK) {
+			size_t sl = sizeof(g_rs_cfg.ssid);
+			if (nvs_get_str(th, "ssid", g_rs_cfg.ssid, &sl) == ESP_OK &&
+			    strcmp(g_rs_cfg.ssid, "Orbic-Speed-4G") == 0) {
+				g_rs_cfg.ssid[0] = '\0';
+			}
+			if (g_rs_cfg.ssid[0] != '\0') {
+				size_t pl = sizeof(g_rs_cfg.pass);
+				(void)nvs_get_str(th, "pass", g_rs_cfg.pass, &pl);
+				char base[96] = "";
+				size_t hl = sizeof(base);
+				if (nvs_get_str(th, "hub", base, &hl) == ESP_OK && base[0] != '\0') {
+					snprintf(g_rs_cfg.hub_url, sizeof(g_rs_cfg.hub_url), "%.95s/api/v1/ingest", base);
+				}
+			}
+			nvs_close(th);
+		}
+	}
+#endif
 }
 
 void rs_config_save(void)

@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <SPI.h>
 #include <Wire.h>
 #include <WiFi.h>
@@ -1300,7 +1302,7 @@ static void drawQuickPanelScreen() {
     {"Wi-Fi",  g_st.online ? "Linked" : "Setup",  g_st.online},
     {"LoRa",   g_loraReady ? "906.87" : "Off",    g_loraReady},
     {"Pager",  g_pagerMode ? "RX On"  : "Off",    g_pagerMode},
-    {"Setup",  "Config",                           false}
+    {"LTE SDR","NoModem",                          true}
   };
   int tw = (w - 15) / 4, th = 54, ty = TOP_H + 12;
   for (int i = 0; i < 4; i++) {
@@ -1358,6 +1360,49 @@ static void renderAll() {
   if (g_canvasReady) g_canvas.pushSprite(0, 0);
   g_tft.endWrite();
   g_dirty = false;
+}
+
+static void launchLteSdrPartition() {
+  const esp_partition_t *part = esp_partition_find_first(
+      ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
+  uint8_t magic = 0;
+  if (!part || esp_partition_read(part, 0, &magic, 1) != ESP_OK || magic != 0xE9) {
+    g_tft.startWrite();
+    g_tft.fillRoundRect(30, 80, 260, 80, 10, C_CARD);
+    g_tft.drawRoundRect(30, 80, 260, 80, 10, C_AMBER);
+    g_tft.setFont(&fonts::Font2);
+    g_tft.setTextColor(C_AMBER, C_CARD);
+    g_tft.setCursor(44, 96);
+    g_tft.print("LTE SDR slot not installed");
+    g_tft.setFont(&fonts::Font0);
+    g_tft.setTextColor(C_MUTED, C_CARD);
+    g_tft.setCursor(44, 126);
+    g_tft.print("Reflash T-Deck Dual-Boot from Web Flasher");
+    g_tft.endWrite();
+    delay(1800);
+    g_dirty = true;
+    return;
+  }
+  g_tft.startWrite();
+  g_tft.fillScreen(C_BG);
+  g_tft.fillRoundRect(24, 72, 272, 96, 12, C_CARD);
+  g_tft.drawRoundRect(24, 72, 272, 96, 12, C_TEAL);
+  g_tft.setFont(&fonts::Font2);
+  g_tft.setTextColor(C_TEAL, C_CARD);
+  g_tft.setCursor(44, 92);
+  g_tft.print("LAUNCHING NOMODEM LTE SDR");
+  g_tft.setFont(&fonts::Font0);
+  g_tft.setTextColor(C_GREEN, C_CARD);
+  g_tft.setCursor(44, 122);
+  g_tft.print("Passive 4G Mid-Band Scanner (RX-Only)");
+  g_tft.setTextColor(C_MUTED, C_CARD);
+  g_tft.setCursor(44, 142);
+  g_tft.print("Press [R] anytime to return to RayScout OS");
+  g_tft.endWrite();
+  delay(500);
+  if (esp_ota_set_boot_partition(part) == ESP_OK) {
+    ESP.restart();
+  }
 }
 
 static void launchHuntFromSelection() {
@@ -1428,8 +1473,9 @@ static void handleInputs() {
     if (g_scr == SCR_QUICK) {
       if (ty >= TOP_H + 10 && ty <= TOP_H + 70) {
         int ti = constrain((tx - RAIL_W - 8) / 66, 0, 3);
-        if (ti == 0 || ti == 3) runSetupMode();
+        if (ti == 0) runSetupMode();
         else if (ti == 2) { g_pagerMode = !g_pagerMode; saveConfig(); g_dirty = true; }
+        else if (ti == 3) launchLteSdrPartition();
       } else if (ty >= TOP_H + 75 && ty <= TOP_H + 105) {
         g_brightness = constrain((tx - (RAIL_W + 54)) * 100 / 176, 15, 100);
         applyLights(); saveConfig(); g_dirty = true;
@@ -1463,6 +1509,7 @@ static void handleInputs() {
   if (k >= '1' && k <= '6') { g_scr = (CairnScreen)(k - '1'); g_selIdx = 0; g_dirty = true; g_needPoll = true; return; }
   if (k == 'b' || k == 'B') { g_brightness = (g_brightness >= 95) ? 25 : (g_brightness + 25); applyLights(); saveConfig(); g_dirty = true; }
   if (k == 'c' || k == 'C') { runSetupMode(); return; }
+  if (k == 'x' || k == 'X') { launchLteSdrPartition(); return; }
   if (k == 'p' || k == 'P') {
     g_pagerMode = !g_pagerMode; saveConfig();
     if (!g_pagerMode && WiFi.status() != WL_CONNECTED) WiFi.begin(g_ssid.c_str(), g_pass.c_str());
@@ -1489,7 +1536,8 @@ static void handleInputs() {
   if (goOk) {
     if (g_scr == SCR_QUICK) {
       if (g_selIdx == 2) { g_pagerMode = !g_pagerMode; saveConfig(); g_dirty = true; }
-      else if (g_selIdx == 0 || g_selIdx == 3) runSetupMode();
+      else if (g_selIdx == 0) runSetupMode();
+      else if (g_selIdx == 3) launchLteSdrPartition();
     } else {
       launchHuntFromSelection();
     }

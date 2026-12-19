@@ -33,6 +33,9 @@ jobs:
           idf.py -B build-tdeck -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tdeck" set-target esp32s3
           idf.py -B build-tdeck build
           (cd build-tdeck && python -m esptool --chip esp32s3 merge-bin -o ../out/rayscout-tdeck-lte-sdr-factory.bin @flash_args)
+          cp build-tdeck/bootloader/bootloader.bin out/tdeck-idf-bootloader.bin
+          cp build-tdeck/partition_table/partition-table.bin out/tdeck-dualboot-partitions.bin
+          cp build-tdeck/rayscout_lte_sdr.bin out/tdeck-lte-sdr-app.bin
           ls -lh out/
       - uses: actions/upload-artifact@v4
         with:
@@ -71,7 +74,22 @@ jobs:
           cp assets/rayscout-logo.jpg _site/rayscout-logo.jpg
           cp xiao-sensor/.pio/build/xiao_esp32s3/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-factory.bin
           cp xiao-sensor/.pio/build/xiao_esp32s3_sx1262/firmware-factory.bin _site/firmware/rayscout-xiao-esp32s3-sx1262-factory.bin
-          cp tdeck-cyberdeck/.pio/build/tdeck_plus/firmware-factory.bin _site/firmware/rayscout-tdeck-plus-factory.bin
+          python3 -c '
+          import glob, os, subprocess, sys
+          home = os.path.expanduser("~")
+          esptool = glob.glob(home + "/.platformio/packages/tool-esptoolpy*/esptool.py")[0]
+          boot_app0 = glob.glob(home + "/.platformio/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin")[0]
+          subprocess.check_call([
+            sys.executable, esptool, "--chip", "esp32s3", "merge_bin",
+            "-o", "_site/firmware/rayscout-tdeck-plus-factory.bin",
+            "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "8MB",
+            "0x0000",   "lte-sdr-out/tdeck-idf-bootloader.bin",
+            "0x8000",   "lte-sdr-out/tdeck-dualboot-partitions.bin",
+            "0xe000",   boot_app0,
+            "0x10000",  "tdeck-cyberdeck/.pio/build/tdeck_plus/firmware.bin",
+            "0x310000", "lte-sdr-out/tdeck-lte-sdr-app.bin",
+          ])
+          '
           cp tab5-hud/.pio/build/m5stack_tab5/firmware-factory.bin _site/firmware/rayscout-m5stack-tab5-factory.bin
           cp cyd-hud/.pio/build/cyd_32_cap/firmware-factory.bin _site/firmware/rayscout-cyd-32-cap-factory.bin
           cp cyd-hud/.pio/build/cyd_28_e32r28t/firmware-factory.bin _site/firmware/rayscout-cyd-28-e32r28t-factory.bin

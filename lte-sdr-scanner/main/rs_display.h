@@ -18,6 +18,7 @@ enum rs_key {
 	RS_KEY_MODE,     /* 'm' */
 	RS_KEY_UPLOAD,   /* 'u' */
 	RS_KEY_SETUP,    /* 'c' */
+	RS_KEY_RAYSCOUT, /* 'r' (return to RayScout OS on Dual-Boot T-Deck) */
 	RS_KEY_BACK,     /* Esc / Backspace / Left */
 };
 

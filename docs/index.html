@@ -174,18 +174,18 @@
     <!-- Card 3: LilyGO T-Deck / T-Deck Plus -->
     <div class="card featured" style="border-color:#6b21a8;box-shadow:0 0 24px rgba(168,85,247,0.12)">
       <div>
-        <span class="badge orbic">Pocket Cyberdeck • All-in-One</span>
-        <h2>LilyGO T-Deck / T-Deck Plus</h2>
+        <span class="badge orbic">Pocket Cyberdeck • Dual-Boot + NoModem LTE SDR</span>
+        <h2>LilyGO T-Deck / T-Deck Plus (All-in-One Dual-Boot)</h2>
         <ul>
           <li><strong>CAIRN-Style RayScout OS UI:</strong> Left icon rail with live alert/tracker badges, 6-card Home Bento grid, smooth fonts &amp; Quick Panel sliders</li>
+          <li><strong>Built-In NoModem Passive 4G LTE SDR (NEW!):</strong> Dual-boot OTA image includes BOTH full RayScout OS <strong>and</strong> the SIM-less Passive LTE SDR Scanner — tap <strong>LTE SDR</strong> in Quick Panel (or press <code>X</code>) to switch in &lt;1s, and press <code>R</code> anytime to return to RayScout OS!</li>
           <li><strong>Spectrum Waterfall &amp; Geiger:</strong> Live teal oscilloscope + thermal waterfall spectrogram &amp; RF Foxhunt mode</li>
-          <li><strong>Touch + QWERTY + Trackball:</strong> GT911 capacitive touch, edge-triggered trackball, and on-device keyboard Wi-Fi setup</li>
           <li><strong>Built-In Sensors &amp; Pager:</strong> BLE 5.0 (AirTags/OpenDroneID), 915 MHz SX1262 LoRa, auto-baud GPS, press <code>P</code> for off-grid Pager</li>
         </ul>
       </div>
       <div>
         <esp-web-install-button manifest="manifest-tdeck-plus.json">
-          <button slot="activate" class="flash-btn" style="border-color:var(--purple);background:linear-gradient(135deg,#4c1d95,#6b21a8)">Flash LilyGO T-Deck / T-Deck Plus</button>
+          <button slot="activate" class="flash-btn" style="border-color:var(--purple);background:linear-gradient(135deg,#4c1d95,#6b21a8)">Flash LilyGO T-Deck Plus (RayScout OS + LTE SDR)</button>
           <div slot="unsupported" class="unsupported">Your browser does not support Web Serial. Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on desktop.</div>
         </esp-web-install-button>
       </div>
@@ -298,7 +298,7 @@
     <details class="checklist">
       <summary>Controls &amp; Commands: LilyGO T-Deck Plus HUD vs. XIAO ESP32-S3 OLED / USB CLI</summary>
       <ol>
-        <li><strong>LilyGO T-Deck / T-Deck Plus (2.8&Prime; 320&times;240 IPS Color HUD):</strong> Boots straight into a live US Mid-Band sweep with color-coded tower cards (crimson border on <code>ROGUE!</code>, amber on <code>BARRED</code>). Roll the <strong>Trackball Up/Down</strong> to scroll towers, press <strong>Click</strong> or <strong><code>L</code></strong> to open the live <strong>Signal Lock Meter</strong> (real-time SNR bar + Hz offset for antenna aiming), <strong><code>S</code></strong> to rescan, <strong><code>B</code></strong> to cycle <code>US Mid-Band / EU / All</code>, <strong><code>M</code></strong> to toggle <code>SOLO / HUB</code>, <strong><code>U</code></strong> to upload immediately, or <strong><code>C</code></strong> (or hold Trackball Click at boot) to open the WPA2 <code>RayScout-LTE-Setup</code> portal with a one-time random 8-character passcode shown on screen.</li>
+        <li><strong>LilyGO T-Deck / T-Deck Plus (Dual-Boot or Standalone — 2.8&Prime; 320&times;240 IPS):</strong> Flash the purple <strong>T-Deck Plus</strong> card above to get <strong>BOTH</strong> RayScout OS and Passive LTE SDR on one T-Deck (tap <strong>LTE SDR</strong> in Quick Panel or press <strong><code>X</code></strong> to switch into LTE SDR, and press <strong><code>R</code></strong> to return straight to RayScout OS — your Orbic Wi-Fi credentials carry over automatically!). Inside LTE SDR: roll <strong>Trackball Up/Down</strong> to scroll towers, press <strong>Click / <code>L</code></strong> for the live <strong>Signal Lock Meter</strong>, <strong><code>S</code></strong> rescan, <strong><code>B</code></strong> band preset, <strong><code>M</code></strong> Solo/Hub toggle, or <strong><code>C</code></strong> WPA2 Setup Portal.</li>
         <li><strong>Seeed XIAO ESP32-S3 (+ Optional 0.96&Prime; SSD1306 OLED on <code>D4/D5</code>):</strong> Auto-detects an I2C OLED (<code>SDA=GPIO5, SCL=GPIO6, 0x3C</code>) to show sweep progress, tower PCI/Carrier/TAC/CID/SNR, and anomaly alerts. Short-press <strong><code>B (BOOT)</code></strong> to step through towers or rescan; hold <strong><code>B (BOOT)</code></strong> at power-on to launch the hardened WPA2 <code>RayScout-LTE-Setup</code> portal (default password <code>rayscout</code>, customizable in portal).</li>
         <li><strong>Interactive USB-Serial Console (<code>lte&gt;</code> at 115200 baud):</strong> Open any serial monitor (or Chrome serial terminal) on either board for full NoModem + RayScout commands: <code>scan</code>, <code>scan 2</code>, <code>scan 4</code>, <code>scan 7</code>, <code>lock &lt;MHz&gt; [PCI]</code>, <code>xtal [clear]</code>, <code>selftest</code>, <code>preset us|eu|all</code>, <code>mode solo|hub</code>, <code>upload</code>, <code>setup</code>, and <code>status</code>.</li>
       </ol>
