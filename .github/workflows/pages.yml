@@ -15,11 +15,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build-lte-sdr:
+    name: Build Passive LTE SDR Scanner (NoModem RX-Only, ESP-IDF 6.1.1)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build XIAO ESP32-S3 & T-Deck Plus LTE SDR factory images (no_tx verified)
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd lte-sdr-scanner
+          mkdir -p out
+          idf.py -B build-xiao -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.xiao" set-target esp32s3
+          idf.py -B build-xiao build
+          (cd build-xiao && python -m esptool --chip esp32s3 merge-bin -o ../out/rayscout-xiao-s3-lte-sdr-factory.bin @flash_args)
+          idf.py -B build-tdeck -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.tdeck" set-target esp32s3
+          idf.py -B build-tdeck build
+          (cd build-tdeck && python -m esptool --chip esp32s3 merge-bin -o ../out/rayscout-tdeck-lte-sdr-factory.bin @flash_args)
+          ls -lh out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lte-sdr-bins
+          path: lte-sdr-scanner/out/
+
   build-pages:
     name: Build XIAO Factory Binaries & Web Flasher Site
     runs-on: ubuntu-latest
+    needs: build-lte-sdr
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lte-sdr-bins
+          path: lte-sdr-out
 
       - uses: actions/setup-python@v5
         with:
@@ -47,6 +77,8 @@ jobs:
           cp cyd-hud/.pio/build/cyd_28_e32r28t/firmware-factory.bin _site/firmware/rayscout-cyd-28-e32r28t-factory.bin
           cp cyd-hud/.pio/build/cyd_28_classic/firmware-factory.bin _site/firmware/rayscout-cyd-28-classic-factory.bin
           cp cyd-hud/.pio/build/cyd_24_phantom/firmware-factory.bin _site/firmware/rayscout-cyd-24-phantom-factory.bin
+          cp lte-sdr-out/rayscout-xiao-s3-lte-sdr-factory.bin _site/firmware/rayscout-xiao-s3-lte-sdr-factory.bin
+          cp lte-sdr-out/rayscout-tdeck-lte-sdr-factory.bin _site/firmware/rayscout-tdeck-lte-sdr-factory.bin
           ls -lh _site/ _site/firmware/
 
       - uses: actions/configure-pages@v5

@@ -498,3 +498,59 @@ func TestCustomWatchlistAlerts(t *testing.T) {
 		t.Fatalf("expected both watchlist alerts (cam=%v van=%v), got %+v", sawCam, sawVan, eng.Alerts())
 	}
 }
+
+func TestNoModemLTESDRIngestAndAnomalies(t *testing.T) {
+	cfg := config.Default()
+	cfg.RulesPath = ""
+	cfg.CellBaselinePath = ""
+	eng := NewEngine(cfg, nil)
+	now := time.Now().UTC()
+
+	// Seed a serving Orbic modem cell with 5 neighbors to verify SDR cells don't falsely trigger neighbor-drop.
+	eng.Ingest(model.Observation{
+		Type: model.RadioLTE, ID: "311480_100_12345", Name: "Verizon",
+		RSSI: -80, NeighborCount: 5, Source: "orbic_cell", FirstSeen: now, LastSeen: now,
+	}, nil)
+
+	// Ingest a NoModem SDR batch with 1 normal tower, 1 rogue/test PLMN (001-01), and 1 barred cell.
+	eng.IngestCompanionBatch(model.CompanionIngestBatch{
+		NodeID: "xiao-lte-sdr",
+		Role:   "lte_sdr",
+		Observations: []model.Observation{
+			{
+				Type: model.RadioLTE, ID: "310410_2048_991122", Name: "AT&T B2",
+				AuthMode: "LTE-SDR B2 SNR:11.2dB", Frequency: 1960, RSSI: -70,
+				CellMCC: 310, CellMNC: 410, CellTAC: 2048, CellCID: 991122, CellPCI: 144,
+				Source: "nomodem_sdr",
+			},
+			{
+				Type: model.RadioLTE, ID: "00101_4321_26113", Name: "TEST/ROGUE B4",
+				AuthMode: "LTE-SDR B4 SNR:14.0dB", Frequency: 2140, RSSI: -65,
+				CellMCC: 1, CellMNC: 1, CellTAC: 4321, CellCID: 26113, CellPCI: 37,
+				Source: "nomodem_sdr",
+			},
+			{
+				Type: model.RadioLTE, ID: "310260_999_55555", Name: "T-Mobile B66",
+				AuthMode: "LTE-SDR B66 SNR:8.5dB [BARRED]", Frequency: 2155, RSSI: -78,
+				CellMCC: 310, CellMNC: 260, CellTAC: 999, CellCID: 55555, CellPCI: 211,
+				Source: "nomodem_sdr",
+			},
+		},
+	}, "192.168.1.42", nil)
+
+	var sawRogue, sawBarred, sawFalseNbr bool
+	for _, a := range eng.Alerts() {
+		if a.Title == "Rogue / Test LTE PLMN Detected (SDR)" && a.Severity == model.SeverityHigh {
+			sawRogue = true
+		}
+		if a.Title == "Barred LTE Cell Detected (SDR)" && a.Severity == model.SeverityWarn {
+			sawBarred = true
+		}
+		if a.Title == "Strong Cell With Neighbor Drop" {
+			sawFalseNbr = true
+		}
+	}
+	if !sawRogue || !sawBarred || sawFalseNbr {
+		t.Fatalf("unexpected SDR alerts (rogue=%v barred=%v falseNbr=%v): %+v", sawRogue, sawBarred, sawFalseNbr, eng.Alerts())
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,19 +29,23 @@ type RuleFile struct {
 
 // Rule defines a single passive RF signature rule.
 type Rule struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Category       string   `json:"category"`
-	Severity       string   `json:"severity"`
-	RadioTypes     []string `json:"radio_types"`
-	OUIs           []string `json:"ouis,omitempty"`
-	NameSubstrings []string `json:"name_substrings,omitempty"`
-	VendorIEs      []string `json:"vendor_ies,omitempty"`
-	MfgIDs         []string `json:"mfg_ids,omitempty"`
-	TrackerTags    []string `json:"tracker_tags,omitempty"`
-	ServiceUUIDs   []string `json:"service_uuids,omitempty"`
-	RequireOpen    bool     `json:"require_open,omitempty"`
-	Description    string   `json:"description,omitempty"`
+	ID                   string   `json:"id"`
+	Name                 string   `json:"name"`
+	Category             string   `json:"category"`
+	Severity             string   `json:"severity"`
+	RadioTypes           []string `json:"radio_types"`
+	OUIs                 []string `json:"ouis,omitempty"`
+	NameSubstrings       []string `json:"name_substrings,omitempty"`
+	NameRegexes          []string `json:"name_regexes,omitempty"`
+	VendorIEs            []string `json:"vendor_ies,omitempty"`
+	MfgIDs               []string `json:"mfg_ids,omitempty"`
+	TrackerTags          []string `json:"tracker_tags,omitempty"`
+	ServiceUUIDs         []string `json:"service_uuids,omitempty"`
+	RequireOpen          bool     `json:"require_open,omitempty"`
+	RequireAllConditions bool     `json:"require_all_conditions,omitempty"`
+	Description          string   `json:"description,omitempty"`
+
+	compiledRegexes []*regexp.Regexp
 }
 
 type coMovingTrack struct {
@@ -88,7 +93,9 @@ type Engine struct {
 	alerts         []model.Alert
 	alertCooldown  map[string]time.Time
 	loraQueue      []string
+	lorawanTracker *LoRaWANTracker
 	track          []model.GPSFix
+	gpsHistory     []model.GPSFix // Timestamped ring buffer for AgeMS back-dating
 	rules          RuleFile
 	coMoving       map[string]*coMovingTrack
 	trackers       map[string]*trackerState
@@ -112,8 +119,10 @@ func NewEngine(cfg *config.Config, onNewObs func(model.Observation)) *Engine {
 		observations:  make(map[string]*model.Observation),
 		alerts:        make([]model.Alert, 0, 128),
 		alertCooldown: make(map[string]time.Time),
-		loraQueue:     make([]string, 0, 32),
-		track:         make([]model.GPSFix, 0, 256),
+		loraQueue:      make([]string, 0, 32),
+		lorawanTracker: NewLoRaWANTracker(),
+		track:          make([]model.GPSFix, 0, 256),
+		gpsHistory:     make([]model.GPSFix, 0, 256),
 		coMoving:      make(map[string]*coMovingTrack),
 		trackers:      make(map[string]*trackerState),
 		probes:        make(map[string]*probeState),
@@ -227,6 +236,7 @@ func (e *Engine) LoadRules(path string) error {
 	if err := json.Unmarshal(data, &rf); err != nil {
 		return err
 	}
+	compileRuleRegexes(&rf)
 	e.mu.Lock()
 	e.rules = rf
 	e.mu.Unlock()
@@ -239,6 +249,7 @@ func (e *Engine) SaveAndReloadRules(path string, raw []byte) error {
 	if err := json.Unmarshal(raw, &rf); err != nil {
 		return err
 	}
+	compileRuleRegexes(&rf)
 	if path != "" {
 		if err := os.WriteFile(path, raw, 0o644); err != nil {
 			return err
@@ -248,6 +259,20 @@ func (e *Engine) SaveAndReloadRules(path string, raw []byte) error {
 	e.rules = rf
 	e.mu.Unlock()
 	return nil
+}
+
+func compileRuleRegexes(rf *RuleFile) {
+	for i := range rf.Rules {
+		rf.Rules[i].compiledRegexes = nil
+		for _, pat := range rf.Rules[i].NameRegexes {
+			if pat == "" {
+				continue
+			}
+			if re, err := regexp.Compile(pat); err == nil {
+				rf.Rules[i].compiledRegexes = append(rf.Rules[i].compiledRegexes, re)
+			}
+		}
+	}
 }
 
 // Rules returns a copy of the active rule set.
@@ -317,9 +342,20 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 	if obs.RemoteIDHex != "" && obs.RemoteID == nil {
 		obs.RemoteID = DecodeOpenDroneID(obs.RemoteIDHex)
 	}
+	if gps != nil && gps.Valid {
+		e.recordGPSHistory(*gps)
+	}
 	if obs.GPS == nil && gps != nil && gps.Valid {
-		cp := *gps
-		obs.GPS = &cp
+		if obs.AgeMS > 0 {
+			targetTime := obs.LastSeen.Add(-time.Duration(obs.AgeMS) * time.Millisecond)
+			if backdated := e.resolveHistoricalGPS(targetTime, gps); backdated != nil {
+				obs.GPS = backdated
+			}
+		}
+		if obs.GPS == nil {
+			cp := *gps
+			obs.GPS = &cp
+		}
 	}
 	if obs.GPS != nil && obs.GPS.Valid {
 		e.RecordTrackPoint(obs.GPS)
@@ -413,9 +449,11 @@ func (e *Engine) Ingest(obs model.Observation, gps *model.GPSFix) {
 		e.recordTrackerLocked(obs)
 	}
 
-	// Pipeline 4: Modular signature matching (rules.json) + custom user Watchlist + decoded Remote ID enrichment + LoRa Mesh RX.
+	// Pipeline 4: Modular signature matching (rules.json) + custom user Watchlist + decoded Remote ID enrichment + LoRa Mesh / LoRaWAN RX.
 	if obs.Type == model.RadioLoRa && (obs.AuthMode == "[RAYSCOUT-MESH]" || strings.HasPrefix(obs.Name, "RS|")) {
 		e.ingestLoRaMeshLocked(obs)
+	} else if obs.Type == model.RadioLoRa && obs.RawHex != "" {
+		e.evaluateLoRaWANLocked(&obs)
 	}
 	e.evaluateSignaturesLocked(obs)
 	e.evaluateWatchlistLocked(obs)
@@ -543,6 +581,52 @@ func (e *Engine) PushExternalAlert(a model.Alert) {
 
 func (e *Engine) evaluateCellularLocked(obs model.Observation) {
 	now := obs.LastSeen
+
+	// Passive ESP32-S3 NoModem LTE SDR sweeps discover multi-carrier towers without attaching
+	// to the Orbic's modem, so evaluate SDR-specific anomalies without disturbing modem handover state.
+	if obs.Source == "nomodem_sdr" {
+		// 1) Rogue / Test PLMN (MCC 001 or 999, classic lab/IMSI-catcher signature).
+		if obs.CellMCC == 1 || obs.CellMCC == 999 {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("sdr-rogue-%d", now.UnixNano()),
+				Timestamp: now,
+				Severity:  model.SeverityHigh,
+				Category:  "cell_anomaly",
+				Title:     "Rogue / Test LTE PLMN Detected (SDR)",
+				Detail:    fmt.Sprintf("NoModem LTE SDR heard test/rogue PLMN %03d-%02d TAC %d CID %d PCI %d at %d MHz (%s).", obs.CellMCC, obs.CellMNC, obs.CellTAC, obs.CellCID, obs.CellPCI, obs.Frequency, obs.AuthMode),
+				DeviceID:  obs.ID,
+				GPS:       obs.GPS,
+			}, "sdr-rogue|"+obs.ID, 3*time.Minute)
+		}
+		// 2) Barred SIB1 LTE cell.
+		if strings.Contains(obs.AuthMode, "[BARRED]") {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("sdr-barred-%d", now.UnixNano()),
+				Timestamp: now,
+				Severity:  model.SeverityWarn,
+				Category:  "cell_anomaly",
+				Title:     "Barred LTE Cell Detected (SDR)",
+				Detail:    fmt.Sprintf("NoModem LTE SDR decoded barred SIB1 cell %s (%s, PCI %d at %d MHz).", obs.ID, obs.Name, obs.CellPCI, obs.Frequency),
+				DeviceID:  obs.ID,
+				GPS:       obs.GPS,
+			}, "sdr-barred|"+obs.ID, 5*time.Minute)
+		}
+		// 3) Offline regional baseline diff (when user supplies cell_baseline.csv).
+		if len(e.baselineCells) > 0 && obs.CellCID > 0 && !e.baselineCells[obs.ID] && obs.RSSI > -85 {
+			e.addAlertLocked(model.Alert{
+				ID:        fmt.Sprintf("sdr-base-%d", now.UnixNano()),
+				Timestamp: now,
+				Severity:  model.SeverityWarn,
+				Category:  "cell_anomaly",
+				Title:     "Unmapped LTE Tower (SDR)",
+				Detail:    fmt.Sprintf("SDR cell %s (%s, PCI %d at %d MHz) is not in local regional baseline.", obs.ID, obs.Name, obs.CellPCI, obs.Frequency),
+				DeviceID:  obs.ID,
+				GPS:       obs.GPS,
+			}, "sdr-base|"+obs.ID, 10*time.Minute)
+		}
+		return
+	}
+
 	prevCell := e.currentCellID
 	e.currentCellID = obs.ID
 
@@ -705,59 +789,186 @@ func matchesRule(rule Rule, obs model.Observation) bool {
 		return false
 	}
 
-	hasCondition := false
-	matched := false
+	condTotal := 0
+	condMatched := 0
 
 	if len(rule.VendorIEs) > 0 {
-		hasCondition = true
+		condTotal++
 		for _, want := range rule.VendorIEs {
 			if containsFold(obs.VendorIEs, want) {
-				matched = true
+				condMatched++
 				break
 			}
 		}
 	}
 	if len(rule.ServiceUUIDs) > 0 {
-		hasCondition = true
+		condTotal++
 		for _, want := range rule.ServiceUUIDs {
+			found := false
 			for _, got := range obs.ServiceUUIDs {
 				if strings.Contains(strings.ToUpper(got), strings.ToUpper(want)) {
-					matched = true
+					found = true
 					break
 				}
 			}
-		}
-	}
-	if len(rule.OUIs) > 0 {
-		hasCondition = true
-		if obs.OUI != "" && containsFold(rule.OUIs, obs.OUI) {
-			matched = true
-		}
-	}
-	if len(rule.MfgIDs) > 0 {
-		hasCondition = true
-		if obs.ManufacturerID != "" && containsFold(rule.MfgIDs, obs.ManufacturerID) {
-			matched = true
-		}
-	}
-	if len(rule.TrackerTags) > 0 {
-		hasCondition = true
-		if obs.TrackerTag != "" && containsFold(rule.TrackerTags, obs.TrackerTag) {
-			matched = true
-		}
-	}
-	if len(rule.NameSubstrings) > 0 {
-		hasCondition = true
-		lowerName := strings.ToLower(obs.Name)
-		for _, sub := range rule.NameSubstrings {
-			if sub != "" && strings.Contains(lowerName, strings.ToLower(sub)) {
-				matched = true
+			if found {
+				condMatched++
 				break
 			}
 		}
 	}
+	if len(rule.OUIs) > 0 {
+		condTotal++
+		// Guard against matching randomized/locally administered MACs against global IEEE OUIs,
+		// unless the rule explicitly targets that locally administered OUI.
+		if obs.OUI != "" && containsFold(rule.OUIs, obs.OUI) {
+			if !isLocallyAdministeredMAC(obs.OUI) || containsExactLAA(rule.OUIs, obs.OUI) {
+				condMatched++
+			}
+		}
+	}
+	if len(rule.MfgIDs) > 0 {
+		condTotal++
+		if obs.ManufacturerID != "" && containsFold(rule.MfgIDs, obs.ManufacturerID) {
+			condMatched++
+		}
+	}
+	if len(rule.TrackerTags) > 0 {
+		condTotal++
+		if obs.TrackerTag != "" && containsFold(rule.TrackerTags, obs.TrackerTag) {
+			condMatched++
+		}
+	}
+	if len(rule.NameSubstrings) > 0 || len(rule.NameRegexes) > 0 {
+		condTotal++
+		nameMatched := false
+		lowerName := strings.ToLower(obs.Name)
+		for _, sub := range rule.NameSubstrings {
+			if sub != "" && strings.Contains(lowerName, strings.ToLower(sub)) {
+				nameMatched = true
+				break
+			}
+		}
+		if !nameMatched && obs.Name != "" {
+			for _, re := range rule.compiledRegexes {
+				if re.MatchString(obs.Name) {
+					nameMatched = true
+					break
+				}
+			}
+		}
+		if nameMatched {
+			condMatched++
+		}
+	}
 
-	return hasCondition && matched
+	if condTotal == 0 {
+		return false
+	}
+	if rule.RequireAllConditions {
+		return condMatched == condTotal
+	}
+	return condMatched > 0
+}
+
+func isLocallyAdministeredMAC(macOrOUI string) bool {
+	s := strings.ToUpper(strings.TrimSpace(macOrOUI))
+	if len(s) < 2 {
+		return false
+	}
+	switch s[1] {
+	case '2', '3', '6', '7', 'A', 'B', 'E', 'F':
+		return true
+	default:
+		return false
+	}
+}
+
+func containsExactLAA(list []string, ouiStr string) bool {
+	return isLocallyAdministeredMAC(ouiStr) && containsFold(list, ouiStr)
+}
+
+func (e *Engine) recordGPSHistory(fix model.GPSFix) {
+	if !fix.Valid {
+		return
+	}
+	if fix.Timestamp.IsZero() {
+		fix.Timestamp = time.Now().UTC()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if n := len(e.gpsHistory); n > 0 && fix.Timestamp.Sub(e.gpsHistory[n-1].Timestamp) < 250*time.Millisecond {
+		e.gpsHistory[n-1] = fix
+		return
+	}
+	e.gpsHistory = append(e.gpsHistory, fix)
+	if len(e.gpsHistory) > 300 {
+		e.gpsHistory = e.gpsHistory[len(e.gpsHistory)-300:]
+	}
+}
+
+func (e *Engine) resolveHistoricalGPS(target time.Time, fallback *model.GPSFix) *model.GPSFix {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if len(e.gpsHistory) == 0 {
+		return nil
+	}
+	bestIdx := -1
+	bestDiff := time.Duration(1<<62 - 1)
+	for i := range e.gpsHistory {
+		diff := e.gpsHistory[i].Timestamp.Sub(target)
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < bestDiff {
+			bestDiff = diff
+			bestIdx = i
+		}
+	}
+	if bestIdx < 0 || bestDiff > 30*time.Second {
+		if fallback == nil {
+			return nil
+		}
+		cp := *fallback
+		return &cp
+	}
+	cp := e.gpsHistory[bestIdx]
+	// Widen reported horizontal accuracy by estimated travel distance during dt.
+	if bestDiff > 0 {
+		speed := cp.Speed
+		if speed <= 0 {
+			speed = 12.0 // conservative urban drive fallback (~43 km/h)
+		}
+		cp.Accuracy += speed * bestDiff.Seconds()
+	}
+	return &cp
+}
+
+func (e *Engine) evaluateLoRaWANLocked(obs *model.Observation) {
+	op, ok := ParseLoRaWANFrame(obs.RawHex)
+	if !ok {
+		return
+	}
+	if e.lorawanTracker == nil {
+		e.lorawanTracker = NewLoRaWANTracker()
+	}
+	if !e.lorawanTracker.Note(op, obs.LastSeen) {
+		return
+	}
+	if obs.Name == "" {
+		obs.Name = "LoRaWAN: " + op.Operator
+	}
+	obs.Vendor = op.Operator
+	e.addAlertLocked(model.Alert{
+		ID:        fmt.Sprintf("lorawan-%06x-%d", op.NetID, obs.LastSeen.UnixNano()),
+		Timestamp: obs.LastSeen,
+		Severity:  model.SeverityInfo,
+		Category:  "lorawan",
+		Title:     fmt.Sprintf("LoRaWAN Operator: %s", op.Operator),
+		Detail:    fmt.Sprintf("NetID 0x%06X (DevAddr 0x%08X, RSSI %d dBm). Passive metadata only; payload remains encrypted.", op.NetID, op.DevAddr, obs.RSSI),
+		DeviceID:  op.SyntheticMAC(),
+		GPS:       obs.GPS,
+	}, fmt.Sprintf("lorawan|%06x", op.NetID), 30*time.Minute)
 }
 
 func (e *Engine) addAlertLocked(a model.Alert, dedupKey string, cooldown time.Duration) {

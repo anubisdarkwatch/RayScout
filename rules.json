@@ -1,15 +1,15 @@
 {
-  "version": "1.3",
+  "version": "1.4",
   "description": "Modular passive RF signature rules for RayScout (editable live in Web UI)",
   "rules": [
     {
       "id": "astm-remote-id-wifi",
-      "name": "Drone Remote ID (Wi-Fi Beacon)",
+      "name": "Drone Remote ID (Wi-Fi Beacon / NAN)",
       "category": "remote_id",
       "severity": "info",
       "radio_types": ["WIFI"],
-      "vendor_ies": ["FA:0B:BC"],
-      "description": "FAA / ASTM F3411 Drone Remote ID broadcast inside Wi-Fi Beacon Vendor-Specific IE."
+      "vendor_ies": ["FA:0B:BC", "50:6F:9A"],
+      "description": "FAA / ASTM F3411 Drone Remote ID broadcast inside Wi-Fi Beacon Vendor-Specific IE or Wi-Fi NAN Action frame."
     },
     {
       "id": "astm-remote-id-ble",
@@ -30,12 +30,50 @@
       "description": "Verified Apple FindMy Continuity 0x12/0x19 separated tracker payload (filters out normal iPhones/Macs)."
     },
     {
+      "id": "ble-airtag-unpaired",
+      "name": "Apple AirTag (Unpaired / Reset)",
+      "category": "tracker",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "tracker_tags": ["airtag_unpaired"],
+      "description": "Apple pairing advert matching AirTag model 0x0055 (unpaired or factory-reset tracker)."
+    },
+    {
+      "id": "ble-tracker-google-find-hub",
+      "name": "Google Find Hub BLE Tracker",
+      "category": "tracker",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "tracker_tags": ["google_find_hub", "google_find_hub_away"],
+      "service_uuids": ["FEAA", "0000FEAA-0000-1000-8000-00805F9B34FB"],
+      "description": "Google Find Hub (Fast Pair / FMDN 0xFEAA frame 0x40/0x41) Bluetooth tracking tag."
+    },
+    {
+      "id": "ble-tracker-dult",
+      "name": "DULT Unwanted Location Tracker",
+      "category": "tracker",
+      "severity": "warn",
+      "radio_types": ["BLE"],
+      "service_uuids": ["FCB2", "0000FCB2-0000-1000-8000-00805F9B34FB"],
+      "description": "IETF Detecting Unwanted Location Trackers (DULT 0xFCB2) compliant BLE tracker."
+    },
+    {
+      "id": "ble-tracker-chipolo",
+      "name": "Chipolo BLE Tracker",
+      "category": "tracker",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "mfg_ids": ["0x08C3"],
+      "service_uuids": ["FE33", "FE65"],
+      "description": "Chipolo Bluetooth tracking beacon (CID 0x08C3 or GATT 0xFE33/0xFE65)."
+    },
+    {
       "id": "ble-tracker-tile",
       "name": "Tile BLE Tracker",
       "category": "tracker",
       "severity": "info",
       "radio_types": ["BLE"],
-      "service_uuids": ["FEED", "FEEC"],
+      "service_uuids": ["FEED", "FEEC", "FD84"],
       "description": "Tile Bluetooth tracking beacon."
     },
     {
@@ -48,14 +86,37 @@
       "description": "Samsung SmartTag Bluetooth tracking beacon."
     },
     {
+      "id": "smart-glasses-meta",
+      "name": "Meta / Ray-Ban Smart Glasses (BLE)",
+      "category": "surveillance",
+      "severity": "warn",
+      "radio_types": ["BLE"],
+      "mfg_ids": ["0x01AB", "0x0D53"],
+      "service_uuids": ["FD5F", "FEB7", "FEB8"],
+      "require_all_conditions": true,
+      "description": "Composite match: Meta/Luxottica company ID (0x01AB/0x0D53) paired with Meta wearable GATT service (0xFD5F/0xFEB7/0xFEB8)."
+    },
+    {
+      "id": "smart-glasses-snap-vuzix-names",
+      "name": "Smart Camera Glasses (Snap / Vuzix / Oakley / Ray-Ban)",
+      "category": "surveillance",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "mfg_ids": ["0x03C2", "0x060C"],
+      "service_uuids": ["FE45"],
+      "name_regexes": ["(?i)\\b(ray-?ban|oakley\\s+meta|spectacles|heycyan)\\b"],
+      "description": "Smart glasses BLE beacon (Snap Spectacles 0x03C2/0xFE45, Vuzix 0x060C, Ray-Ban/Oakley Meta, or HeyCyan)."
+    },
+    {
       "id": "flock-alpr-wifi",
       "name": "Flock Safety ALPR Camera (Wi-Fi)",
       "category": "alpr",
       "severity": "high",
       "radio_types": ["WIFI", "WIFI_PROBE"],
       "ouis": ["B4:1E:52"],
-      "name_substrings": ["Flock-", "FS Ext Battery", "Pigvision"],
-      "description": "High-confidence Flock Safety ALPR camera or management AP / probe (direct Flock OUI B4:1E:52 or Flock SSID)."
+      "name_substrings": ["FS Ext Battery", "Pigvision"],
+      "name_regexes": ["(?i)^Flock-[0-9A-F]{6}$", "(?i)^Flock Camera$"],
+      "description": "High-confidence Flock Safety ALPR camera or management AP / probe (direct Flock OUI B4:1E:52 or Flock-XXXXXX SSID)."
     },
     {
       "id": "flock-alpr-ble",
@@ -64,7 +125,8 @@
       "severity": "high",
       "radio_types": ["BLE"],
       "ouis": ["B4:1E:52"],
-      "name_substrings": ["FS Ext Battery", "Penguin-", "Flock-", "Pigvision"],
+      "name_substrings": ["FS Ext Battery", "Pigvision"],
+      "name_regexes": ["(?i)^Penguin-[0-9]{10}$", "(?i)^FS-[0-9A-F]{4,12}$", "(?i)\\bflock\\b"],
       "mfg_ids": ["0x09C8"],
       "service_uuids": ["E8CCBB38-9532-46A8-9FE5-1814DF172E6F"],
       "description": "High-confidence Flock Safety ALPR BLE beacon, external solar battery pack, XUNTONG 0x09C8 mfg ID, or Flock GATT UUID."
@@ -105,27 +167,29 @@
         "0000FE6B-0000-1000-8000-00805F9B34FB",
         "0000FE6C-0000-1000-8000-00805F9B34FB"
       ],
-      "name_substrings": ["AXON-", "Axon Body", "Axon Fleet", "Axon Signal", "TASER"],
-      "description": "Axon Enterprise body-worn camera, Axon Fleet in-car system, TASER, or Axon Signal BLE trigger (OUI 00:25:DF, mfg 0x034D, UUID 0xFC81/0xFE6B/0xFE6C)."
+      "name_substrings": ["BWCDEVICE", "TASER"],
+      "name_regexes": ["(?i)\\b(axon|bodyworn)\\b", "(?i)^(AB[234]|AXON)-"],
+      "description": "Axon Enterprise body-worn camera (AB2/AB3/AB4, BWCDEVICE), Axon Fleet, TASER, or Axon Signal BLE trigger (word-boundary safe)."
     },
     {
-      "id": "watchguard-video",
-      "name": "WatchGuard Video (In-Car / Body Cam)",
+      "id": "watchguard-digitalally-video",
+      "name": "WatchGuard / Digital Ally Video (In-Car / Body Cam)",
       "category": "alpr",
       "severity": "warn",
       "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
-      "ouis": ["00:1D:96"],
+      "ouis": ["00:1D:96", "00:23:BD"],
       "name_substrings": ["WatchGuard", "WG-4RE", "WG-V300"],
-      "description": "Motorola WatchGuard Video in-car camera, V300 body-worn camera, or mobile transfer hub (OUI 00:1D:96)."
+      "description": "Motorola WatchGuard Video or Digital Ally in-car/body-worn camera or mobile transfer hub (OUIs 00:1D:96, 00:23:BD)."
     },
     {
       "id": "alpr-vigilant-elsag-autovu",
-      "name": "ALPR Camera (Vigilant / ELSAG / AutoVu / Rekor)",
+      "name": "ALPR Camera (Vigilant / ELSAG / Genetec AutoVu / Rekor)",
       "category": "alpr",
       "severity": "warn",
       "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
+      "ouis": ["00:BF:15", "0C:BF:15"],
       "name_substrings": ["Vigilant-LPR", "VigilantLPR", "ELSAG", "AutoVu", "PlateHunter", "Rekor-"],
-      "description": "Known non-Flock ALPR system SSID or BLE broadcast (Motorola Vigilant, Leonardo ELSAG, Genetec AutoVu, Rekor)."
+      "description": "Known non-Flock ALPR system OUI or SSID/BLE broadcast (Genetec AutoVu, Motorola Vigilant, Leonardo ELSAG, Rekor)."
     },
     {
       "id": "verkada-surveillance",
@@ -138,12 +202,48 @@
     },
     {
       "id": "motorola-avigilon-axis-cams",
-      "name": "Motorola / Avigilon / Axis Camera Infrastructure",
+      "name": "Motorola / Avigilon / Axis / Security Camera Infrastructure",
       "category": "alpr",
       "severity": "info",
       "radio_types": ["WIFI", "WIFI_PROBE", "BLE"],
-      "ouis": ["70:1A:D5", "00:1C:CE", "00:23:68", "00:40:8C", "AC:CC:8E", "B8:A4:4F", "E8:27:25"],
-      "description": "Info-level sighting of Avigilon, Motorola Solutions, or Axis Communications hardware (commonly used in Genetec AutoVu ALPR & pole cameras)."
+      "ouis": [
+        "70:1A:D5", "00:04:7D", "00:18:85", "00:1C:CE", "00:1F:92", "00:23:68",
+        "00:40:8C", "AC:CC:8E", "B8:A4:4F", "E8:27:25",
+        "00:02:D1", "00:03:C5", "00:13:E2", "00:16:B2", "2C:42:05", "28:EA:5B"
+      ],
+      "description": "Info-level sighting of Avigilon, Motorola Solutions, Axis, Vivotek, Mobotix, GeoVision, Lytx DriveCam, or Samsara fleet camera hardware."
+    },
+    {
+      "id": "dashcam-p2p-camera-hotspot",
+      "name": "Dashcam / P2P IP Camera Setup Hotspot",
+      "category": "surveillance",
+      "severity": "info",
+      "radio_types": ["WIFI", "WIFI_PROBE"],
+      "ouis": ["00:1F:4F", "00:25:42"],
+      "name_regexes": [
+        "(?i)^(viofo[_-]|blackvue|70mai_|thinkware|nextbase |rove_r|redtiger_|gw_ipc|ipc_ap_|cloudcam_|hcam-)",
+        "^[A-Z]{3,4}-[0-9]{6}-[A-Z]{5}$",
+        "^MV[0-9]{6,}$"
+      ],
+      "description": "Dashcam or P2P IP security camera Wi-Fi setup hotspot pattern (BlackVue, Thinkware, Viofo, 70mai, V380, UID-based P2P cameras)."
+    },
+    {
+      "id": "karr-car-alarm-ble",
+      "name": "KARR Dealer Car Alarm Module (BLE)",
+      "category": "signature",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "name_regexes": ["^(QT|DR) [0-9A-Za-z]{8}$"],
+      "description": "KARR Security dealer-fitted vehicle alarm Bluetooth module (QT/DR + 8-char serial)."
+    },
+    {
+      "id": "bt-serial-skimmer-hint",
+      "name": "Generic BT Serial Module (Skimmer Watch Hint)",
+      "category": "signature",
+      "severity": "info",
+      "radio_types": ["BLE"],
+      "name_regexes": ["(?i)^(HC-0[3568]|RN42|BT04-A)\\b"],
+      "description": "Generic HC-05/HC-06/RN42 serial Bluetooth module (benign hobbyist gear or potential pump/ATM skimmer; verify visually)."
     },
     {
       "id": "mobile-fleet-router",
@@ -190,7 +290,7 @@
       "category": "signature",
       "severity": "info",
       "radio_types": ["WIFI", "WIFI_PROBE"],
-      "ouis": ["60:60:1F", "34:D2:62", "48:1C:B9"],
+      "ouis": ["60:60:1F", "34:D2:62", "48:1C:B9", "04:A8:5A", "0C:9A:E6"],
       "name_substrings": ["MAVIC", "PHANTOM", "DJI-"],
       "description": "Common DJI drone or controller Wi-Fi OUI / SSID."
     },

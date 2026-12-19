@@ -1,0 +1,9 @@
+menu "LTE PHY"
+
+    config LTE_PHY_ANY_CELL
+        bool "Receive-only decoders for any cell (apps/cell_scan)"
+        default n
+        help
+            The MIB and SIB1 decoders work on any cell found at run time (REG tables made on the chip,
+            4-port MIB). The sign-in decoders, which assume the build's one cell, are then unavailable.
+endmenu

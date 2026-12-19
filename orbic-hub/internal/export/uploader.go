@@ -24,6 +24,8 @@ type UploadResult struct {
 	Rows       int    `json:"rows"`
 	Filename   string `json:"filename"`
 	Response   string `json:"response"`
+	JobID      int    `json:"job_id,omitempty"`
+	JobStatus  string `json:"job_status,omitempty"`
 }
 
 // UploadWiGLE uploads a WiGLE-1.6 CSV to wigle.net using either the pre-encoded
@@ -90,60 +92,151 @@ func UploadWiGLE(ctx context.Context, csvData []byte, filename string, rows int,
 	return res, nil
 }
 
-// UploadWDGWars posts a WiGLE-1.6 CSV to Watch Dogs Go Wars (wdgwars.pl).
+// UploadWDGWars posts a WiGLE-1.6 CSV to Watch Dogs Go Wars (wdgwars.pl),
+// trying the v2 queued-job endpoint first with fallback to legacy /api/upload-csv.
 func UploadWDGWars(ctx context.Context, csvData []byte, filename string, rows int, endpointURL, token string) (*UploadResult, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return nil, fmt.Errorf("wdgwars_token is not configured")
 	}
-	if endpointURL == "" {
-		endpointURL = "https://wdgwars.pl/api/upload-csv"
-	}
 	if rows == 0 {
 		return nil, fmt.Errorf("no GPS-tagged observations available to upload")
 	}
 
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("file", filename)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := part.Write(csvData); err != nil {
-		return nil, err
-	}
-	if err := mw.Close(); err != nil {
-		return nil, err
+	routes := []string{endpointURL}
+	if endpointURL == "" {
+		routes = []string{
+			"https://wdgwars.pl/api/v2/upload-csv",
+			"https://wdgwars.pl/api/upload-csv",
+		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, &body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-API-Key", token)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("Accept", "application/json")
+	client := &http.Client{Timeout: 45 * time.Second}
+	var lastRes *UploadResult
+	var lastErr error
 
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+	for idx, targetURL := range routes {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		part, err := mw.CreateFormFile("file", filename)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(csvData); err != nil {
+			return nil, err
+		}
+		if err := mw.Close(); err != nil {
+			return nil, err
+		}
 
-	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	res := &UploadResult{
-		Target:     "WDGWars",
-		StatusCode: resp.StatusCode,
-		Rows:       rows,
-		Filename:   filename,
-		Response:   strings.TrimSpace(string(respBytes)),
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, &body)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-API-Key", token)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+
+		res := &UploadResult{
+			Target:     "WDGWars",
+			StatusCode: resp.StatusCode,
+			Rows:       rows,
+			Filename:   filename,
+			Response:   strings.TrimSpace(string(respBytes)),
+		}
+		lastRes = res
+
+		if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) && idx < len(routes)-1 {
+			continue
+		}
+		if resp.StatusCode == http.StatusConflict && strings.Contains(strings.ToLower(res.Response), "duplicate") {
+			res.JobStatus = "duplicate"
+			return res, nil
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return res, fmt.Errorf("WDGWars returned HTTP %d: %s", resp.StatusCode, res.Response)
+		}
+
+		// Parse optional v2 async job receipt and do a short non-blocking status poll.
+		var receipt struct {
+			OK     bool   `json:"ok"`
+			JobID  int    `json:"job_id"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(respBytes, &receipt) == nil && receipt.JobID > 0 {
+			res.JobID = receipt.JobID
+			res.JobStatus = "queued"
+			baseURL := "https://wdgwars.pl"
+			if parsed, perr := url.Parse(targetURL); perr == nil && parsed.Scheme != "" && parsed.Host != "" {
+				baseURL = parsed.Scheme + "://" + parsed.Host
+			}
+			if polledStatus, polledBody, perr := PollWDGWarsJob(ctx, client, baseURL, token, receipt.JobID); perr == nil && polledStatus != "" {
+				res.JobStatus = polledStatus
+				if polledBody != "" {
+					res.Response = polledBody
+				}
+			}
+		}
+		return res, nil
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return res, fmt.Errorf("WDGWars returned HTTP %d: %s", resp.StatusCode, res.Response)
+	if lastErr != nil {
+		return lastRes, lastErr
 	}
-	return res, nil
+	return lastRes, fmt.Errorf("WDGWars upload failed")
+}
+
+// PollWDGWarsJob checks a queued v2 WDGWars upload job without resending the CSV.
+func PollWDGWarsJob(ctx context.Context, client *http.Client, baseURL, token string, jobID int) (string, string, error) {
+	if jobID <= 0 {
+		return "", "", fmt.Errorf("invalid WDGWars job ID %d", jobID)
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	jobURL := strings.TrimRight(baseURL, "/") + fmt.Sprintf("/api/v2/upload-job/%d", jobID)
+	backoff := []time.Duration{2 * time.Second, 3 * time.Second, 5 * time.Second}
+	for _, wait := range backoff {
+		select {
+		case <-ctx.Done():
+			return "queued", "", ctx.Err()
+		case <-time.After(wait):
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, jobURL, nil)
+		if err != nil {
+			return "", "", err
+		}
+		req.Header.Set("X-API-Key", token)
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			continue
+		}
+		var jobResp struct {
+			OK     bool   `json:"ok"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(raw, &jobResp) == nil && jobResp.OK {
+			st := strings.ToLower(strings.TrimSpace(jobResp.Status))
+			if st == "done" || st == "failed" {
+				return st, strings.TrimSpace(string(raw)), nil
+			}
+		}
+	}
+	return "queued", "", nil
 }
 
 // UploadWardrift authenticates to wardrift.net using username + password
@@ -203,6 +296,7 @@ func UploadWardrift(ctx context.Context, csvData []byte, filename string, rows i
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Accept", "application/json, text/html")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 RayScout")
 	if bearerToken != "" {
 		req.Header.Set("Authorization", "Bearer "+bearerToken)
 	}

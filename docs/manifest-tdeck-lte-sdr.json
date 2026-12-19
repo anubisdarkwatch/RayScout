@@ -1,0 +1,16 @@
+{
+  "name": "RayScout — Passive LTE SDR Scanner (LilyGO T-Deck Plus / NoModem RX-Only)",
+  "version": "1.4.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "firmware/rayscout-tdeck-lte-sdr-factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

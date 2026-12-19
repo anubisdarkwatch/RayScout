@@ -85,6 +85,8 @@ type Observation struct {
 	NeighborCount  int           `json:"neighbor_count,omitempty"`
 	FirstSeen      time.Time     `json:"first_seen"`
 	LastSeen       time.Time     `json:"last_seen"`
+	AgeMS          int64         `json:"age_ms,omitempty"` // Sighting delay in ms for GPS back-dating on relay nodes
+	RawHex         string        `json:"raw_hex,omitempty"`
 	SeenCount      int           `json:"seen_count"`
 	BestRSSI       int           `json:"best_rssi"`
 	GPS            *GPSFix       `json:"gps,omitempty"`

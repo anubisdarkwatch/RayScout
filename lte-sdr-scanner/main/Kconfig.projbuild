@@ -1,0 +1,22 @@
+menu "RayScout LTE SDR Scanner"
+
+    choice RAYSCOUT_BOARD
+        prompt "Target Board"
+        default RAYSCOUT_BOARD_XIAO
+
+        config RAYSCOUT_BOARD_XIAO
+            bool "Seeed XIAO ESP32-S3 (+ optional 0.96 OLED & Wio-SX1262)"
+            help
+                Builds for Seeed Studio XIAO ESP32-S3 (and generic ESP32-S3 boards)
+                with auto-detected I2C SSD1306 OLED (SDA=5, SCL=6), LED (GPIO21),
+                BOOT button (GPIO0), WPA2 setup portal, and Orbic Hub LTE ingest.
+
+        config RAYSCOUT_BOARD_TDECK
+            bool "LilyGO T-Deck / T-Deck Plus (2.8 IPS ST7789 + Trackball + QWERTY)"
+            help
+                Builds for LilyGO T-Deck / T-Deck Plus with native 320x240 ST7789
+                color HUD, live Signal Lock meter, trackball + I2C QWERTY controls,
+                one-time random WPA2 setup portal, and optional Orbic Hub feed.
+    endchoice
+
+endmenu
