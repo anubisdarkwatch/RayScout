@@ -245,10 +245,13 @@
       <div>
         <span class="badge lora">NEW v1.4.0 • SIM-Less • Modem-Less • RX-Only LTE SDR</span>
         <h2>Passive 4G LTE SDR Scanner (XIAO ESP32-S3 &amp; T-Deck Plus)</h2>
+        <p style="font-size:0.83rem;color:var(--muted);margin-bottom:10px">
+          Turn a $5 <strong>Seeed XIAO ESP32-S3</strong> or <strong>LilyGO T-Deck Plus</strong> into a real software-defined <strong>4G LTE mid-band tower scanner</strong> with <strong>no cellular modem chip and no SIM card</strong> — powered by <a href="https://github.com/jonathanmuller/NoModem" style="color:var(--accent)">Jonathan M&uuml;ller's NoModem</a> receive-only engine (AGPL-3.0).
+        </p>
         <ul>
-          <li><strong>Powered by <a href="https://github.com/jonathanmuller/NoModem" style="color:var(--accent)">NoModem</a> (AGPL-3.0, RX-Only):</strong> Repurposes the ESP32-S3's Wi-Fi radio into a software-defined 4G LTE broadcast receiver (<code>1840&ndash;2690 MHz</code>: US mid-band <strong>B2/B4/B25/B30/B66</strong> &amp; EU <strong>B1/B3/B7</strong>) — zero cellular transmit code linked (build-time <code>no_tx</code> verified!)</li>
-          <li><strong>Multi-Carrier Without Swapping SIMs:</strong> Passively decodes <strong>PCI, PLMN (MCC/MNC), Carrier, TAC, Cell ID, SIB1, Signal dB &amp; SNR</strong> across Verizon, AT&amp;T, T-Mobile, FirstNet &amp; Dish in one sweep, flagging <strong>Rogue/Test PLMNs (<code>001-01</code> / <code>999-99</code>)</strong> and <strong>Barred Cells</strong></li>
-          <li><strong>Standalone OR Orbic Hub Feed:</strong> Works completely standalone (live <strong>T-Deck 2.8&Prime; IPS HUD + Signal Lock Meter</strong> or <strong>XIAO 0.96&Prime; OLED + USB CLI</strong>), OR link your Orbic via the hardened WPA2 <code>RayScout-LTE-Setup</code> portal to stream multi-carrier towers straight into RayScout's <strong>Map, Alerts &amp; WiGLE CSV</strong>!</li>
+          <li><strong>Strictly Receive-Only (<code>no_tx</code> Verified):</strong> Pulls raw I/Q samples from the ESP32-S3's 2.4 GHz radio across <code>1840&ndash;2690 MHz</code> (US mid-band <strong>B2/B4/B25/B30/B66</strong> &amp; EU <strong>B1/B3/B7</strong>) — link-time verified to contain zero cellular transmit code</li>
+          <li><strong>Multi-Carrier Sweep + Rogue Alerts:</strong> Decodes <strong>PCI, PLMN (MCC/MNC), Carrier, TAC, Cell ID, SIB1, Signal dB &amp; SNR</strong> across Verizon, AT&amp;T, T-Mobile, FirstNet &amp; Dish simultaneously — flagging <strong>Rogue/Test PLMNs (<code>001-01</code> / <code>999-99</code>)</strong> and <strong>Barred Cells</strong></li>
+          <li><strong>Standalone Pocket Scanner OR Orbic Hub Feed:</strong> Boots straight into live scanning on the <strong>T-Deck 2.8&Prime; IPS Color HUD + Signal Lock Meter</strong> or <strong>XIAO 0.96&Prime; OLED + USB CLI</strong>, or link to your Orbic via WPA2 <code>RayScout-LTE-Setup</code> to stream towers into RayScout's <strong>Map, Alerts &amp; WiGLE CSV</strong></li>
         </ul>
         <div style="margin:10px 0 12px">
           <label for="lteSdrBoardSel" style="display:block;font-size:0.78rem;color:var(--muted);margin-bottom:6px">Select your ESP32-S3 board for Passive LTE SDR:</label>
@@ -265,6 +268,51 @@
         </esp-web-install-button>
       </div>
     </div>
+  </div>
+
+  <!-- Spotlight Deep-Dive: Passive 4G LTE SDR Scanner (NoModem Integration) -->
+  <div class="steps" style="border-color:#1f5135;box-shadow:0 0 26px rgba(34,197,94,0.10)">
+    <h3 style="color:#86efac">Spotlight: Passive 4G LTE SDR Scanner (Powered by NoModem • RX-Only)</h3>
+    <p style="font-size:0.83rem;color:var(--muted);margin-bottom:14px">
+      Built on top of <a href="https://github.com/jonathanmuller/NoModem" style="color:var(--accent)">NoModem</a>'s open-source ESP32-S3 software-defined radio stack (<code>esp_sdr</code> + <code>srsRAN</code> PHY decoders, AGPL-3.0), RayScout <code>v1.4.0</code> lets any ESP32-S3 listen directly to 4G LTE broadcast towers — no Qualcomm baseband, no SIM card, and zero cellular transmissions.
+    </p>
+    <div class="step-grid">
+      <div class="step">
+        <strong>1. Raw I/Q SDR on a $5 ESP32-S3</strong>
+        Bypasses the stock Wi-Fi MAC to capture raw 16 MS/s I/Q bursts across <code>1840&ndash;2690 MHz</code>, decoding live LTE <strong>PSS, SSS, MIB &amp; SIB1</strong> frames across US mid-band (<strong>B2, B4, B25, B30, B66</strong>) and EU/Global (<strong>B1, B3, B7</strong>).
+      </div>
+      <div class="step">
+        <strong>2. All Carriers &amp; Rogue-Cell Flags</strong>
+        Sees <strong>Verizon, AT&amp;T, T-Mobile, FirstNet &amp; Dish</strong> towers in one sweep without swapping SIMs. Automatically resolves carrier names and alerts on <strong>Rogue/Test PLMNs (<code>001-01</code> / <code>999-99</code>)</strong>, <strong>Barred SIB1 cells</strong>, and unmapped towers in your regional <code>cell_baseline.csv</code>.
+      </div>
+      <div class="step">
+        <strong>3. Zero-Conflict Orbic Hub Feed</strong>
+        Because raw SDR and Wi-Fi cannot share the ESP32-S3 RF front-end simultaneously, Hub Feed mode uses a clean two-phase handoff: scans purely in SDR mode, stores decoded cells in <code>RTC_NOINIT</code> RAM, hops onto clean Wi-Fi for ~3s to <code>POST /api/v1/ingest</code> (Map, Alerts, Orbic LCD <code>C:</code>, WiGLE CSV), and soft-reboots (~150 ms) back into SDR!
+      </div>
+      <div class="step">
+        <strong>4. Complements EFF Rayhunter</strong>
+        Strictly receive-only (verified by build-time <code>no_tx.cmake</code>). It pairs alongside <a href="https://github.com/EFForg/rayhunter" style="color:var(--accent)">EFF Rayhunter</a> on your Orbic — EFF Rayhunter inspects deep <code>/dev/diag</code> signaling across all low &amp; mid bands, while the ESP32-S3 SDR adds wide multi-carrier mid-band tower awareness.
+      </div>
+    </div>
+
+    <details class="checklist">
+      <summary>Controls &amp; Commands: LilyGO T-Deck Plus HUD vs. XIAO ESP32-S3 OLED / USB CLI</summary>
+      <ol>
+        <li><strong>LilyGO T-Deck / T-Deck Plus (2.8&Prime; 320&times;240 IPS Color HUD):</strong> Boots straight into a live US Mid-Band sweep with color-coded tower cards (crimson border on <code>ROGUE!</code>, amber on <code>BARRED</code>). Roll the <strong>Trackball Up/Down</strong> to scroll towers, press <strong>Click</strong> or <strong><code>L</code></strong> to open the live <strong>Signal Lock Meter</strong> (real-time SNR bar + Hz offset for antenna aiming), <strong><code>S</code></strong> to rescan, <strong><code>B</code></strong> to cycle <code>US Mid-Band / EU / All</code>, <strong><code>M</code></strong> to toggle <code>SOLO / HUB</code>, <strong><code>U</code></strong> to upload immediately, or <strong><code>C</code></strong> (or hold Trackball Click at boot) to open the WPA2 <code>RayScout-LTE-Setup</code> portal with a one-time random 8-character passcode shown on screen.</li>
+        <li><strong>Seeed XIAO ESP32-S3 (+ Optional 0.96&Prime; SSD1306 OLED on <code>D4/D5</code>):</strong> Auto-detects an I2C OLED (<code>SDA=GPIO5, SCL=GPIO6, 0x3C</code>) to show sweep progress, tower PCI/Carrier/TAC/CID/SNR, and anomaly alerts. Short-press <strong><code>B (BOOT)</code></strong> to step through towers or rescan; hold <strong><code>B (BOOT)</code></strong> at power-on to launch the hardened WPA2 <code>RayScout-LTE-Setup</code> portal (default password <code>rayscout</code>, customizable in portal).</li>
+        <li><strong>Interactive USB-Serial Console (<code>lte&gt;</code> at 115200 baud):</strong> Open any serial monitor (or Chrome serial terminal) on either board for full NoModem + RayScout commands: <code>scan</code>, <code>scan 2</code>, <code>scan 4</code>, <code>scan 7</code>, <code>lock &lt;MHz&gt; [PCI]</code>, <code>xtal [clear]</code>, <code>selftest</code>, <code>preset us|eu|all</code>, <code>mode solo|hub</code>, <code>upload</code>, <code>setup</code>, and <code>status</code>.</li>
+      </ol>
+    </details>
+
+    <details class="checklist">
+      <summary>Field Reception Tips, Crystal Calibration &amp; Band Limits</summary>
+      <ol>
+        <li><strong>First-Sweep Crystal Auto-Calibration (<code>xtal</code>):</strong> Every ESP32-S3's 40 MHz crystal sits a few ppm off frequency. On your first sweep that hears an LTE tower, the scanner automatically measures the exact offset (in <code>ppb</code>) and saves it to NVS flash — making every future scan significantly faster and sharper.</li>
+        <li><strong>Antenna &amp; Placement Matter:</strong> Because the ESP32-S3's built-in 2.4 GHz chip antenna attenuates 1.8&ndash;2.1 GHz signals, try scanning near a window or outdoors first. Boards with an IPEX/SMA external antenna connector + a cheap wideband antenna hear dramatically more cells!</li>
+        <li><strong>Verify Hardware Anytime with <code>selftest</code>:</strong> Type <code>selftest</code> over USB-Serial to inject 30 synthetic LTE cells into the onboard DSP pipeline — if it reports <code>0 wrong</code>, your ESP32-S3 radio &amp; decoder are 100% healthy even indoors with weak signal.</li>
+        <li><strong>Mid-Band FDD Coverage Only:</strong> The ESP32-S3 synthesizer tunes <code>1840&ndash;2690 MHz</code> (US B2/B4/B25/B30/B66, EU B1/B3/B7). Low-band 600/700/850 MHz LTE (B12, B13, B71) is outside the Wi-Fi PLL range and continues to be monitored by your Orbic RC400L + EFF Rayhunter.</li>
+      </ol>
+    </details>
   </div>
 
   <!-- 3-Step Walkthrough -->
