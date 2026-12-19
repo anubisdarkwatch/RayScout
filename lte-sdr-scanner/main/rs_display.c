@@ -340,7 +340,7 @@ static spi_device_handle_t s_spi;
 static i2c_master_bus_handle_t s_i2c_bus;
 static i2c_master_dev_handle_t s_kb_dev;
 static bool s_kb_ok;
-static uint16_t s_strip[320 * 16]; /* 10 KB strip buffer -> keeps .bss tiny! */
+static uint16_t s_strip[320 * 4]; /* 2.5 KB strip buffer -> maximizes internal heap for LTE FFTs! */
 static uint8_t s_prev_up = 1, s_prev_dn = 1, s_prev_lt = 1, s_prev_rt = 1, s_prev_clk = 1;
 static int64_t s_last_tb_ms;
 

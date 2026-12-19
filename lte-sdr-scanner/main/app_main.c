@@ -318,18 +318,50 @@ static void handle_hw_key(int k)
 static void scan_task(void *arg)
 {
 	(void)arg;
-	P("RayScout LTE SDR %s | idf %s | reset=%d (receive-only NoModem engine)\n",
-	  build_stamp, IDF_VER, (int)esp_reset_reason());
+	/* Yield briefly so app_main()'s task stack is reclaimed before allocating 64 KB FFT buffers. */
+	vTaskDelay(pdMS_TO_TICKS(60));
+	P("RayScout LTE SDR %s | idf %s | reset=%d | heap_free=%u largest=%u (receive-only NoModem engine)\n",
+	  build_stamp, IDF_VER, (int)esp_reset_reason(),
+	  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+	  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 	g_stored = board_xtal_load(&g_xtal_ppb) == 0;
+
+	const char *fail_step = NULL;
 	int rc = esp_sdr_set_freq_corr_ppb(g_xtal_ppb);
-	if (rc == 0) rc = esp_sdr_init();
-	if (rc == 0) rc = esp_sdr_rx_set_lpf(0);
-	if (rc == 0) rc = esp_sdr_rx_set_gain(40);
-	if (rc == 0) rc = scan_init();
+	if (rc != 0) fail_step = "freq_corr";
+	if (rc == 0) {
+		rc = scan_init();
+		if (rc != 0) fail_step = "scan_init (heap)";
+	}
+	if (rc == 0) {
+		rc = esp_sdr_init();
+		if (rc != 0) fail_step = "esp_sdr_init";
+	}
+	if (rc == 0) {
+		rc = esp_sdr_rx_set_lpf(0);
+		if (rc != 0) fail_step = "set_lpf";
+	}
+	if (rc == 0) {
+		int grc = esp_sdr_rx_set_gain(40);
+		if (grc != 0) {
+			P("lte_sdr: fixed gain 40 unsupported (%d), falling back to AUTO AGC\n", grc);
+			rc = esp_sdr_rx_set_gain(ESP_SDR_RX_GAIN_AUTO);
+			if (rc != 0) fail_step = "set_gain";
+		}
+	}
 	if (rc != 0) {
-		P("lte_sdr: start failed (%d)\n", rc);
-		rs_ui_status("SDR INIT ERROR", "esp_sdr_init failed", "Check ESP32-S3 hardware", "");
-		for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
+		char l1[64], l2[64], l3[64];
+		unsigned hfree = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+		unsigned hmax  = (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+		snprintf(l1, sizeof(l1), "Step: %.24s (rc=%d)", fail_step ? fail_step : "unknown", rc);
+		snprintf(l2, sizeof(l2), "Heap free:%u B  max:%u B", hfree, hmax);
+		snprintf(l3, sizeof(l3), "Press [C] for Wi-Fi Setup");
+		P("lte_sdr: %s | %s\n", l1, l2);
+		rs_ui_status("SDR INIT ERROR", l1, l2, l3);
+		for (;;) {
+			if (rs_hw_poll_key() == RS_KEY_SETUP) reboot_into_phase(RS_PHASE_SETUP, false);
+			vTaskDelay(pdMS_TO_TICKS(50));
+		}
 	}
 
 	scan_progress_cb = on_scan_progress;
