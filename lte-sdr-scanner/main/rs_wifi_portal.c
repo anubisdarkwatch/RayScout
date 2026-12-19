@@ -30,12 +30,14 @@ static EventGroupHandle_t s_wifi_ev;
 static int s_retry_cnt;
 static volatile bool s_portal_saved;
 
+#if CONFIG_RAYSCOUT_BOARD_TDECK
 static void generate_setup_passcode(char out[9])
 {
 	static const char k_alpha[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 	for (int i = 0; i < 8; i++) out[i] = k_alpha[esp_random() % (sizeof(k_alpha) - 1)];
 	out[8] = '\0';
 }
+#endif
 
 static void html_escape(const char *in, char *out, size_t cap)
 {
@@ -288,8 +290,8 @@ static void wifi_sta_handler(void *arg, esp_event_base_t base, int32_t id, void 
 int rs_upload_cells_to_hub(const rs_cell_wire_t *cells, int ncells)
 {
 	if (!rs_config_has_wifi() || ncells <= 0) return -1;
-	char msg[48];
-	snprintf(msg, sizeof(msg), "Connecting to %s...", g_rs_cfg.ssid);
+	char msg[64];
+	snprintf(msg, sizeof(msg), "Connecting to %.32s...", g_rs_cfg.ssid);
 	rs_ui_status("ORBIC HUB SYNC", msg, g_rs_cfg.hub_url, "Uploading LTE SDR sweep...");
 	P("[HubSync] Connecting to '%s' to upload %d LTE cells...\n", g_rs_cfg.ssid, ncells);
 
@@ -323,14 +325,15 @@ int rs_upload_cells_to_hub(const rs_cell_wire_t *cells, int ncells)
 				g_rs_cfg.node_id, rs_hw_has_display() ? "true" : "false");
 			for (int i = 0; i < ncells && o + 240 < cap; i++) {
 				const rs_cell_wire_t *c = &cells[i];
-				char id[48], name[48], auth[64];
+				char id[64], name[64], auth[80];
 				bool has_sib1 = (c->flags & 1U) != 0;
 				bool barred = (c->flags & 2U) != 0;
 				if (has_sib1 && c->mcc > 0 && c->cell_id > 0) {
+					int mnc_w = (c->mnc_digits == 3) ? 3 : 2;
 					snprintf(id, sizeof(id), "%03u%0*u_%u_%lu",
-						 (unsigned)c->mcc, (int)(c->mnc_digits ? c->mnc_digits : 2), (unsigned)c->mnc,
+						 (unsigned)c->mcc, mnc_w, (unsigned)c->mnc,
 						 (unsigned)c->tac, (unsigned long)c->cell_id);
-					snprintf(name, sizeof(name), "%s B%u", rs_carrier_name(c->mcc, c->mnc), (unsigned)c->band);
+					snprintf(name, sizeof(name), "%.24s B%u", rs_carrier_name(c->mcc, c->mnc), (unsigned)c->band);
 				} else {
 					snprintf(id, sizeof(id), "SDR_B%u_%ld_P%d", (unsigned)c->band, (long)c->khz, (int)c->pci);
 					snprintf(name, sizeof(name), "LTE-SDR B%u PCI%d", (unsigned)c->band, (int)c->pci);

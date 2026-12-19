@@ -2,6 +2,7 @@
 #include "rs_config.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 #include "esp_attr.h"
 #include "nvs.h"

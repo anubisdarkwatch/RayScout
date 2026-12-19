@@ -557,7 +557,7 @@ void rs_ui_status(const char *title, const char *line1, const char *line2, const
 
 void rs_ui_setup_portal(const char *ssid, const char *wpa2_pass, const char *status_line)
 {
-	char line[48];
+	char line[64];
 	tft_fill(0, 0, 320, 240, COL_BG);
 	tft_fill(0, 0, 320, 26, COL_BAR);
 	tft_text(10, 6, "RAYSCOUT LTE // SETUP", COL_CYAN, COL_BAR, 2);
@@ -565,7 +565,7 @@ void rs_ui_setup_portal(const char *ssid, const char *wpa2_pass, const char *sta
 	tft_rect(14, 38, 292, 152, COL_CYAN);
 	tft_text(24, 50, "1. Join WPA2 Wi-Fi network:", COL_MUTED, COL_CARD, 1);
 	tft_text(24, 66, ssid ? ssid : RS_SETUP_AP_SSID, COL_GREEN, COL_CARD, 2);
-	snprintf(line, sizeof(line), "PASS: %s", wpa2_pass ? wpa2_pass : "");
+	snprintf(line, sizeof(line), "PASS: %.32s", wpa2_pass ? wpa2_pass : "");
 	tft_text(24, 92, line, COL_AMBER, COL_CARD, 2);
 	tft_text(24, 124, "2. Open browser (configure Orbic/Band):", COL_MUTED, COL_CARD, 1);
 	tft_text(24, 140, "http://192.168.4.1", COL_CYAN, COL_CARD, 2);
@@ -575,13 +575,13 @@ void rs_ui_setup_portal(const char *ssid, const char *wpa2_pass, const char *sta
 void rs_ui_scan_view(int32_t cur_khz, int pct, bool scanning, const struct cell *cells, int ncells,
 		     int sel_idx, int32_t xtal_ppb, bool xtal_stored, const char *hub_status)
 {
-	char buf[64];
+	char buf[96];
 	/* Top header bar */
 	tft_fill(0, 0, 320, 24, COL_BAR);
 	tft_fill(0, 24, 320, 1, COL_BORDER);
-	snprintf(buf, sizeof(buf), "LTE SDR | %s", rs_preset_name(g_rs_cfg.preset));
+	snprintf(buf, sizeof(buf), "LTE SDR | %.20s", rs_preset_name(g_rs_cfg.preset));
 	tft_text(8, 8, buf, COL_CYAN, COL_BAR, 1);
-	snprintf(buf, sizeof(buf), "%s %s", g_rs_cfg.hub_enabled ? "HUB" : "SOLO", hub_status ? hub_status : "");
+	snprintf(buf, sizeof(buf), "%s %.16s", g_rs_cfg.hub_enabled ? "HUB" : "SOLO", hub_status ? hub_status : "");
 	tft_text(218, 8, buf, g_rs_cfg.hub_enabled ? COL_GREEN : COL_AMBER, COL_BAR, 1);
 
 	/* Progress / telemetry strip */
@@ -642,8 +642,9 @@ void rs_ui_scan_view(int32_t cur_khz, int pct, bool scanning, const struct cell 
 			}
 
 			if (c->sib1 && c->si.nplmn > 0) {
+				int mw = (c->si.plmn[0].mnc_digits == 3) ? 3 : 2;
 				snprintf(buf, sizeof(buf), "PLMN:%03d-%0*d TAC:%-5u CID:%-9u %+.0fdB",
-					 c->si.plmn[0].mcc, c->si.plmn[0].mnc_digits, c->si.plmn[0].mnc,
+					 c->si.plmn[0].mcc, mw, c->si.plmn[0].mnc,
 					 c->si.tac, c->si.cell_id, c->signal_db);
 			} else {
 				snprintf(buf, sizeof(buf), "BW:%dPRB Ports:%d Sig:%.1fdB CFO:%+.0fHz",
@@ -661,7 +662,7 @@ void rs_ui_scan_view(int32_t cur_khz, int pct, bool scanning, const struct cell 
 
 void rs_ui_lock_view(int32_t khz, bool found, int pci, float signal_db, float snr_db, float cfo_hz, bool image)
 {
-	char buf[48];
+	char buf[96];
 	tft_fill(0, 0, 320, 240, COL_BG);
 	tft_fill(0, 0, 320, 26, COL_BAR);
 	snprintf(buf, sizeof(buf), "SIGNAL LOCK // %ld.%ld MHz", (long)(khz / 1000), (long)(khz % 1000 / 100));
